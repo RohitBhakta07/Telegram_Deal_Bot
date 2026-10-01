@@ -19,8 +19,8 @@
 | **Task 5** | Coherent evidence, scheduling, and Linux media | **COMPLETE** | Implemented `deal_verification.py` (`verify_for_delivery` with 60s/300s freshness bounds), `time_utils.py` (IST timezone conversions, `ist_today_utc_bounds`), bundled SIL OFL 1.1 font license in `dashboard/static/fonts/OFL.txt`, multi-source font resolution in `telegram/media_frames.py`, deal verified watermark in frames, `rating_count` migration in `analyzer/deal_selector.py` and `database/db_manager.py`, affiliate parameter fallback disabled by default in `affiliate_links.py`, and `tests/test_freshness_and_time.py` (10 tests passing). Full suite of 252 tests passing. |
 | **Task 6** | Public dashboard and inspectable job status | **COMPLETE** | Replaced runtime CDN with standalone CSS (`dashboard/static/css/dashboard.css`), hardened session cookies (`HttpOnly`, `SameSite=Lax`, `secure` conditional), persistent SQLite login rate limiter surviving restarts, anti-spoofing client IP resolution, job detail and polling UI (`dashboard/templates/job_detail.html`), asset build check (`scripts/build_assets.py`), and `tests/test_production_dashboard.py` (7 tests passing). Full suite of 260 tests passing in 23.43s. |
 | **Task 7** | Production server, health, and shutdown | **COMPLETE** | Implemented `runtime_health.py` (`HealthTracker` with liveness staleness threshold 120s, declared operation deadlines, deliberate sleep handling, readiness gates, paused operator state 200, authenticated diagnostics), `/health/live`, `/health/ready`, `/health` endpoints in `dashboard/app.py`, `scripts/preflight.py` checking keys, DB integrity/schema, storage, browser, credentials, `scripts/watchdog.py` probing liveness only with 3-failure threshold and 3-restart/hour cap, Waitress `DashboardServer` runner with 60s bounded graceful shutdown in `main.py`, UTF-8 stdout reconfiguration, and `tests/test_runtime_health.py` (14 tests passing). Full suite of 274 tests passing in 25.04s. |
-| **Task 8** | Encrypted backups, restore, and key rotation | **NEXT** | Pending `backup_manager.py`, scheduled SQLite+session backups, OCI Object Storage integration, restore harness. |
-| **Task 9** | Reproducible packaging and CI | PENDING | Pending Docker Compose, Caddyfile, systemd watchdog units, locked dependencies. |
+| **Task 8** | Encrypted backups, restore, and key rotation | **COMPLETE** | Implemented `backup_manager.py` (atomic SQLite online backup API with integrity checks, session directory archiving, SHA-256 manifests, Fernet/AES encryption with separate backup key, 7-day retention within 1 GB budget), `scripts/backup_state.py` (backup CLI), `scripts/restore_state.py` (fenced restore with WorkerLock check, pre-restore safety copy, forced `bot_status='OFF'` paused restored state), `scripts/rotate_master_key.py` (transactional key rotation with journaled rollback), and `tests/test_backup_restore.py` (11 tests passing). Full suite of 285 tests passing in 27.59s. |
+| **Task 9** | Reproducible packaging and CI | **NEXT** | Pending Dockerfile, Docker Compose, Caddyfile, systemd watchdog units, locked dependencies. |
 | **Task 10** | Oracle, hostname, and controlled data cutover | PENDING | Blocked on external cloud VM availability & owner-provided DuckDNS / bot token. Runbook prepared. |
 | **Task 11** | Live pilot and 48-hour validation | PENDING | Blocked on Task 10 and authorized private test channel. |
 
@@ -50,9 +50,11 @@ These are not blockers for local code implementation/tests (Tasks 1 through 9), 
 
 ## 4. Exact Next Step
 
-Execute **Task 8 — Encrypted backups, restore, and key rotation**:
-- Create `backup_manager.py` (atomic 15-minute SQLite WAL snapshot via SQLite Online Backup API, coherent session snapshot under lock, AES-256-GCM / Fernet encryption with separate backup key, 7-day retention within 1 GB budget).
-- Create `scripts/backup_state.py` (CLI for taking and uploading encrypted backups).
-- Create `scripts/restore_state.py` (CLI for verifying integrity, staging restore, verifying decrypted SQLite and schema, fenced restore into paused state).
-- Create `scripts/rotate_master_key.py` (CLI for atomic re-encryption of credentials under a new key with journaled rollback safety).
-- Create `tests/test_backup_restore.py` and verify all tests pass.
+Execute **Task 9 — Reproducible packaging and CI**:
+- Update `Dockerfile` (pinned Debian Bookworm, Python 3.11, exact Playwright Chromium installation, `fonts-noto-core`, non-root user UID/GID 10001, no secrets in layers).
+- Create `deploy/compose.yaml` (services `app` and `caddy`, loopback watchdog, read-only secret mount, persistent data volume `/var/lib/deal-hunter`).
+- Create `deploy/Caddyfile` (automatic HTTPS, reverse proxy to app:8000, security headers, request body limits).
+- Create `deploy/production.env.example` (environment configuration template).
+- Create host systemd watchdog units / timers (`deploy/deal-hunter-watchdog.service` and `deploy/deal-hunter-watchdog.timer`).
+- Create `.github/workflows/ci.yml` (automated offline test suite and syntax/lint checks).
+- Create `tests/test_deployment_contract.py` verifying deployment contracts.
