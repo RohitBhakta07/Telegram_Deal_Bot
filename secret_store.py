@@ -34,6 +34,15 @@ def _raw_encryption_key():
     return value
 
 
+def has_master_key() -> bool:
+    """Return True if a valid ENCRYPTION_KEY is available."""
+    try:
+        _raw_encryption_key()
+        return True
+    except Exception:
+        return False
+
+
 def _cipher():
     digest = hashlib.sha256(_raw_encryption_key().encode("utf-8")).digest()
     return Fernet(base64.urlsafe_b64encode(digest))

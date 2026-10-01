@@ -24,6 +24,24 @@ def get_current_version(conn: sqlite3.Connection) -> int:
     return row[0] if (row and row[0] is not None) else 0
 
 
+def get_schema_version(db_path: Path | str | None = None) -> int:
+    """Return schema version of database at path or default centralized path."""
+    if db_path is None:
+        try:
+            from database import db_manager
+            db_path = getattr(db_manager, "DB_PATH", None)
+        except Exception:
+            db_path = None
+        if not db_path:
+            from runtime_env import database_path
+            db_path = database_path()
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5.0)
+    try:
+        return get_current_version(conn)
+    finally:
+        conn.close()
+
+
 def _migrate_v1_baseline(conn: sqlite3.Connection):
     """Ensure baseline legacy tables exist."""
     cur = conn.cursor()

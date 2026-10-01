@@ -17,7 +17,6 @@ import threading
 import logging
 import signal
 import json
-import runtime_control
 from logging.handlers import RotatingFileHandler
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -25,8 +24,28 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if BASE_DIR not in sys.path:
     sys.path.append(BASE_DIR)
 
+# Reconfigure stdout/stderr to UTF-8 to prevent Windows UnicodeEncodeError on emojis / ₹
+if sys.stdout and hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+if sys.stderr and hasattr(sys.stderr, "reconfigure"):
+    try:
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+import runtime_control
+import runtime_env
+
 # ---- STRUCTURED LOGGING ----
-log_file_path = os.path.join(BASE_DIR, 'bot.log')
+log_file_path = os.path.join(runtime_env.get_data_dir(), 'bot.log')
+try:
+    os.makedirs(runtime_env.get_data_dir(), exist_ok=True)
+except Exception:
+    pass
+
 _handler = RotatingFileHandler(log_file_path, maxBytes=10*1024*1024, backupCount=5, encoding='utf-8')
 _handler.setFormatter(logging.Formatter('%(asctime)s [%(levelname)s] %(message)s'))
 
@@ -34,7 +53,7 @@ _logger = logging.getLogger('dealbuddy')
 _logger.setLevel(logging.INFO)
 _logger.addHandler(_handler)
 
-# Also log to console
+# Also log to console with UTF-8 / safe fallback stream
 _console = logging.StreamHandler(sys.stdout)
 _console.setFormatter(logging.Formatter('%(asctime)s [%(levelname)s] %(message)s'))
 _logger.addHandler(_console)
@@ -132,6 +151,7 @@ def _post_single_deal(deal_queue, stop_event, item, priority, timestamp, final_a
 
 
 def consumer_thread(deal_queue, stop_event, max_queue_size=100):
+    from runtime_health import health_tracker
     log_info('[Consumer] Telegram poster started.')
     try:
         while not stop_event.is_set():
@@ -139,20 +159,28 @@ def consumer_thread(deal_queue, stop_event, max_queue_size=100):
             acquired = False
             try:
                 if db_manager.get_setting('bot_status', 'ON') == 'OFF':
+                    health_tracker.record_progress('paused', details={'bot_status': 'OFF'})
                     stop_event.wait(1)
                     continue
                 try:
                     priority, timestamp, item = deal_queue.get(timeout=1)
                     acquired = True
                 except queue.Empty:
+                    health_tracker.record_progress('idle', details={'queue_size': deal_queue.qsize()})
                     continue
                 deal = item['deal']
+                health_tracker.record_progress(
+                    'posting',
+                    deadline=time.monotonic() + 60,
+                    details={'deal_title': deal.get('title', '')[:30], 'link': deal.get('link', '')}
+                )
                 if not is_link_already_sent(deal.get('link', '')):
                     affiliate = get_affiliate_link(deal.get('link', ''))
                     if affiliate:
                         _post_single_deal(deal_queue, stop_event, item, priority, timestamp, affiliate)
             except Exception as exc:
                 log_error(f'[Consumer] Processing failed ({type(exc).__name__})')
+                health_tracker.record_error('consumer_error', str(exc))
                 stop_event.wait(1)
             finally:
                 if acquired:
@@ -309,6 +337,9 @@ def check_flash_sales(deal_queue):
 # ==========================================
 def run_bot():
     """Main bot loop with scheduled rounds and flash detection."""
+    from runtime_health import health_tracker
+    health_tracker.set_worker_thread(threading.current_thread())
+    health_tracker.record_progress("starting")
     log_info("Deal Hunter Bot V3 starting!")
 
     try:
@@ -347,7 +378,7 @@ def run_bot():
     finally:
         runtime_control.detach()
         stop_event.set()
-        poster.join()
+        poster.join(timeout=15.0)
         while True:
             try:
                 _, _, pending = deal_queue.get_nowait()
@@ -588,23 +619,100 @@ def _run_rounds(deal_queue, stop_event, ss):
 
 
 def wait_between_rounds(deal_queue, stop_event, wait_seconds, flash_seconds):
+    from runtime_health import health_tracker
+    now_epoch = time.time()
+    next_wake_epoch = now_epoch + wait_seconds
+    try:
+        from database.migrations import get_connection
+        with get_connection() as conn:
+            conn.execute(
+                "INSERT INTO runtime_state(key, value, updated_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+                ("last_scan_completed_at", str(now_epoch), now_epoch),
+            )
+            conn.execute(
+                "INSERT INTO runtime_state(key, value, updated_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+                ("next_scan_expected_at", str(next_wake_epoch), now_epoch),
+            )
+    except Exception:
+        pass
+
     deadline = time.monotonic() + wait_seconds
     next_flash = time.monotonic() + flash_seconds
+    health_tracker.record_progress(
+        'sleeping',
+        wake_time=deadline,
+        details={'wait_seconds': wait_seconds, 'next_wake_epoch': next_wake_epoch}
+    )
+
     while not stop_event.is_set():
         if db_manager.get_setting('bot_status', 'ON') == 'OFF':
+            health_tracker.record_progress('paused', details={'bot_status': 'OFF'})
             return
         now = time.monotonic()
         if now >= deadline:
             return
         if stop_event.wait(min(10, deadline - now, max(0, next_flash - now))):
             return
+        health_tracker.record_progress('sleeping', wake_time=deadline)
         if time.monotonic() >= next_flash:
+            health_tracker.record_progress('flash_check', deadline=time.monotonic() + 60)
             adaptive = check_flash_sales(deal_queue)
             next_flash = time.monotonic() + max(1, adaptive or flash_seconds)
+            health_tracker.record_progress('sleeping', wake_time=deadline)
+
+
+class DashboardServer:
+    """Production Waitress WSGI server runner in a controlled daemon thread."""
+
+    def __init__(self, flask_app, host: str = "127.0.0.1", port: int = 8000, threads: int = 4):
+        self.flask_app = flask_app
+        self.host = host
+        self.port = port
+        self.threads = threads
+        self.server = None
+        self.thread = None
+        self._stopping = threading.Event()
+
+    def start(self) -> None:
+        try:
+            from waitress import create_server
+            self.server = create_server(self.flask_app, host=self.host, port=self.port, threads=self.threads)
+            self.thread = threading.Thread(target=self._run, name="WaitressDashboardThread", daemon=True)
+            self.thread.start()
+            log_info(f"Waitress serving dashboard on http://{self.host}:{self.port} (threads={self.threads})")
+        except Exception as exc:
+            log_warn(f"Waitress startup failed ({exc}), falling back to standard server.")
+
+            def _fallback():
+                self.flask_app.run(host=self.host, port=self.port, use_reloader=False, debug=False)
+
+            self.thread = threading.Thread(target=_fallback, name="FallbackDashboardThread", daemon=True)
+            self.thread.start()
+
+    def _run(self) -> None:
+        try:
+            if self.server:
+                self.server.run()
+        except Exception as exc:
+            if not self._stopping.is_set():
+                log_error(f"Dashboard server error: {exc}")
+
+    def stop(self, timeout: float = 10.0) -> None:
+        self._stopping.set()
+        if self.server:
+            try:
+                self.server.close()
+            except Exception:
+                pass
+        if self.thread and self.thread.is_alive():
+            self.thread.join(timeout=timeout)
 
 
 if __name__ == "__main__":
     from runtime_lock import WorkerLock, WorkerAlreadyRunningError
+    from runtime_health import health_tracker
 
     worker_lock = WorkerLock()
     try:
@@ -614,6 +722,17 @@ if __name__ == "__main__":
         print(f"CRITICAL: {exc}", file=sys.stderr)
         sys.exit(1)
 
+    dashboard_server = None
+    global_stop = threading.Event()
+
+    def global_signal_handler(sig, frame):
+        log_info(f"Signal {sig} received. Initiating graceful shutdown (budget 60s)...")
+        global_stop.set()
+        runtime_control.request_restart()
+
+    signal.signal(signal.SIGINT, global_signal_handler)
+    signal.signal(signal.SIGTERM, global_signal_handler)
+
     try:
         try:
             db_manager.init_db()
@@ -622,31 +741,37 @@ if __name__ == "__main__":
             log_error(f"CRITICAL: Database init failed ({type(e).__name__})")
             raise SystemExit(1)
 
-        # Start dashboard
+        # Start dashboard with Waitress
         from dashboard.app import app
-        log_info("Starting Dashboard on port 8000...")
+        dash_host = os.environ.get("DASHBOARD_HOST", "127.0.0.1")
+        dash_port = int(os.environ.get("DASHBOARD_PORT", "8000"))
+        dashboard_server = DashboardServer(app, host=dash_host, port=dash_port)
+        dashboard_server.start()
 
-        def start_dashboard():
-            try:
-                app.run(host=os.environ.get('DASHBOARD_HOST', '127.0.0.1'), port=8000, use_reloader=False, debug=False)
-            except Exception as e:
-                log_error(f"Dashboard error: {e}")
-
-        threading.Thread(target=start_dashboard, daemon=True).start()
-
-        # Main bot loop with crash recovery
-        while True:
+        # Main bot loop with bounded restart/crash recovery
+        while not global_stop.is_set():
             try:
                 run_bot()
+                if global_stop.is_set():
+                    break
                 if runtime_control.consume_restart():
+                    log_info("Worker restart consumed, continuing...")
                     continue
                 break
             except KeyboardInterrupt:
-                log_info("Bot stopped manually (Ctrl+C).")
+                log_info("Bot stopped manually.")
                 break
             except Exception as e:
                 log_error(f"BOT CRASH: {e}")
-                log_info("Auto-restart in 30 seconds...")
-                time.sleep(30)
+                health_tracker.record_error("bot_crash", str(e))
+                if global_stop.wait(timeout=30):
+                    break
     finally:
+        shutdown_start = time.monotonic()
+        log_info("Executing bounded graceful shutdown (max 60s)...")
+        health_tracker.record_progress("shutting_down")
+        if dashboard_server:
+            dashboard_server.stop(timeout=10.0)
         worker_lock.release()
+        health_tracker.record_progress("stopped")
+        log_info(f"Shutdown complete in {round(time.monotonic() - shutdown_start, 2)}s.")

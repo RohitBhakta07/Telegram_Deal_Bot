@@ -222,20 +222,34 @@ def logout():
     session.clear()
     return redirect(url_for('login'))
 
+@app.route('/health/live')
+def health_live():
+    """Liveness probe: 200 when worker/process is responsive, 503 when progress is stale >120s."""
+    from runtime_health import health_tracker
+    is_live, data = health_tracker.check_liveness()
+    return jsonify(data), (200 if is_live else 503)
+
+
+@app.route('/health/ready')
+def health_ready():
+    """Readiness probe: 200 when DB/gates permit operation or paused by operator, 503 if blocked."""
+    from runtime_health import health_tracker
+    status_code, data = health_tracker.check_readiness()
+    return jsonify(data), status_code
+
+
 @app.route('/health')
 def health():
-    """🛡️ Monitoring endpoint — returns bot health status without auth."""
-    db_ok = False
-    try:
-        db_manager.get_setting('bot_status')
-        db_ok = True
-    except Exception:
-        pass
-    return jsonify({
-        "status": "ok" if db_ok else "degraded",
-        "database": "connected" if db_ok else "error",
-        "timestamp": time_module.time(),
-    }), (200 if db_ok else 503)
+    """Monitoring endpoint — aliases readiness probe."""
+    return health_ready()
+
+
+@app.route('/health/diagnostics')
+@login_required
+def health_diagnostics():
+    """Detailed health and outbox telemetry for authenticated admin. Never contains secrets."""
+    from runtime_health import health_tracker
+    return jsonify(health_tracker.get_diagnostics())
 
 @app.route('/change_password', methods=['POST'])
 @login_required

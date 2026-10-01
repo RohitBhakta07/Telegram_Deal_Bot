@@ -28,6 +28,11 @@ def private_data_dir():
     return private_env_path().parent
 
 
+def get_data_dir() -> str:
+    """Return string path to data directory."""
+    return str(private_data_dir())
+
+
 def database_path():
     """Return the centralized database path."""
     override_data = os.environ.get("DEAL_HUNTER_DATA_DIR")
@@ -37,6 +42,11 @@ def database_path():
     if repo_db.exists():
         return repo_db
     return private_data_dir() / "bot_data.db"
+
+
+def get_database_path() -> str:
+    """Return string path to database."""
+    return str(database_path())
 
 
 def sessions_dir():
