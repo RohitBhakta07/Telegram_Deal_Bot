@@ -93,6 +93,12 @@ def login_required(f):
     def decorated_function(*args, **kwargs):
         if not session.get('logged_in'):
             return redirect(url_for('login'))
+        # 🛡️ SECURITY: Verify session auth version against database
+        from credential_validation import get_user_auth_version
+        username = session.get('username', 'admin')
+        if session.get('auth_version', 1) < get_user_auth_version(username):
+            session.clear()
+            return redirect(url_for('login'))
         # 🛡️ SECURITY: Enforce session timeout (max 30 min inactivity)
         last_time = session.get('last_activity')
         now = time_module.time()
@@ -148,6 +154,8 @@ def login():
             session.permanent = True
             session['logged_in'] = True
             session['username'] = username
+            from credential_validation import get_user_auth_version
+            session['auth_version'] = get_user_auth_version(username)
             session['login_time'] = time_module.time()
             # Regenerate CSRF token on login
             session['csrf_token'] = secrets.token_hex(32)
@@ -200,6 +208,9 @@ def change_password():
         return jsonify({"status": "error", "message": validation_message})
 
     db_manager.update_admin_password(username, new_pass)
+    from credential_validation import invalidate_user_sessions, get_user_auth_version
+    invalidate_user_sessions(username)
+    session['auth_version'] = get_user_auth_version(username)
     return jsonify({"status": "success", "message": "✅ Password change successfully!"})
 
 @app.route('/')
@@ -223,8 +234,12 @@ def index():
 @app.route('/settings')
 @login_required
 def settings():
+    from credential_validation import get_credential_status
     secret_status = {
         key: secret_is_configured(key) for key in SENSITIVE_SETTING_KEYS
+    }
+    credential_statuses = {
+        key: get_credential_status(key) for key in SENSITIVE_SETTING_KEYS
     }
     # ⚡ Bot Speed & Timing Settings (Defaults ke sath)
     flash_interval = db_manager.get_setting('FLASH_INTERVAL', '3')
@@ -246,6 +261,7 @@ def settings():
 
     return render_template('settings.html',
                            secret_status=secret_status,
+                           credential_statuses=credential_statuses,
                            flash_interval=flash_interval, round_wait=round_wait, long_sleep=long_sleep,
                            keywords_per_round=keywords_per_round,
                            default_post_format=default_post_format,
@@ -256,6 +272,23 @@ def settings():
                            max_workers=max_workers,
                            queue_delay_post=queue_delay_post,
                            allow_missing_buyers=allow_missing_buyers)
+
+
+@app.route('/credentials/validate', methods=['POST'])
+@login_required
+@csrf_required
+def validate_credentials():
+    """Validate Bot API token and return sanitized status without exposing secrets."""
+    from credential_validation import get_credential_status, record_credential_check, validate_bot_token
+    bot_token = get_secret('BOT_TOKEN')
+    state, msg = validate_bot_token(bot_token)
+    record_credential_check('BOT_TOKEN', state, msg)
+    status = get_credential_status('BOT_TOKEN')
+    return jsonify({
+        "status": "success",
+        "bot_token": status
+    })
+
 
 @app.route('/save_settings', methods=['POST'])
 @login_required
@@ -283,6 +316,7 @@ def save_settings():
             except (ValueError, TypeError):
                 return jsonify(status='error', message=f'{field} must be {low} to {high}.'), 400
             numeric_settings[key] = str(value)
+
         secret_fields = {
             'API_ID': 'api_id',
             'API_HASH': 'api_hash',
@@ -290,15 +324,22 @@ def save_settings():
             'EXTRAPE_AFFID': 'extrape_affid',
             'EXTRAPE_PARAM1': 'extrape_param1',
         }
+        to_save = {}
+        for key, field_name in secret_fields.items():
+            value = request.form.get(field_name, '').strip()
+            if value:
+                to_save[key] = value
+
         try:
-            for key, field_name in secret_fields.items():
-                value = request.form.get(field_name, '').strip()
-                if value:  # Empty means keep the existing encrypted credential.
-                    set_secret(key, value)
-        except SecretConfigurationError as exc:
+            if to_save:
+                from credential_validation import save_credentials_atomic
+                username = session.get('username', 'admin')
+                save_credentials_atomic(to_save, actor=username)
+        except Exception as exc:
             auth_logger.error(f"Secure settings save rejected: {exc}")
-            flash(str(exc), 'error')
+            flash(f"Settings save failed: {exc}", 'error')
             return redirect(url_for('settings'))
+
         for key, value in numeric_settings.items():
             db_manager.update_setting(key, value)
         # Save Speed Settings

@@ -24,7 +24,15 @@
                 </div>
                 <div class="space-y-5">
                     <div>
-                        <label class="text-sm font-semibold text-slate-500 mb-2 block">Bot Token</label>
+                        <div class="flex items-center justify-between mb-2">
+                            <label class="text-sm font-semibold text-slate-500">Bot Token</label>
+                            {% if credential_statuses and credential_statuses.get('BOT_TOKEN') %}
+                                {% set cs = credential_statuses.get('BOT_TOKEN') %}
+                                <span class="text-xs px-2.5 py-0.5 rounded-full font-mono {{ 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' if cs.state == 'validated' else ('bg-yellow-500/15 text-yellow-400 border border-yellow-500/30' if cs.state == 'stored' else 'bg-red-500/15 text-red-400 border border-red-500/30') }}">
+                                    {{ cs.state | upper }} (v{{ cs.version }})
+                                </span>
+                            {% endif %}
+                        </div>
                         <input name="bot_token" value=""
                             class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 font-mono text-sm outline-none"
                             type="password" autocomplete="new-password"
@@ -32,14 +40,30 @@
                     </div>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
                         <div>
-                            <label class="text-sm font-semibold text-slate-500 mb-2 block">API ID</label>
+                            <div class="flex items-center justify-between mb-2">
+                                <label class="text-sm font-semibold text-slate-500">API ID</label>
+                                {% if credential_statuses and credential_statuses.get('API_ID') %}
+                                    {% set cs = credential_statuses.get('API_ID') %}
+                                    <span class="text-xs px-2 py-0.5 rounded font-mono text-slate-400">
+                                        {{ cs.state }}
+                                    </span>
+                                {% endif %}
+                            </div>
                             <input name="api_id" value=""
                                 class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 font-mono text-sm outline-none"
                                 type="password" autocomplete="new-password"
                                 placeholder="{{ 'Configured — leave blank to keep' if secret_status.get('API_ID') else 'Enter API ID' }}">
                         </div>
                         <div>
-                            <label class="text-sm font-semibold text-slate-500 mb-2 block">API HASH</label>
+                            <div class="flex items-center justify-between mb-2">
+                                <label class="text-sm font-semibold text-slate-500">API HASH</label>
+                                {% if credential_statuses and credential_statuses.get('API_HASH') %}
+                                    {% set cs = credential_statuses.get('API_HASH') %}
+                                    <span class="text-xs px-2 py-0.5 rounded font-mono text-slate-400">
+                                        {{ cs.state }}
+                                    </span>
+                                {% endif %}
+                            </div>
                             <input name="api_hash" value=""
                                 class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 font-mono text-sm outline-none"
                                 type="password" autocomplete="new-password"

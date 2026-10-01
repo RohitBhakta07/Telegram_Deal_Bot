@@ -80,13 +80,9 @@ def set_secret(key, value):
 
 
 def get_secret(key, default=""):
-    """Read env override or decrypt DB value, migrating legacy/plaintext values."""
+    """Decrypt DB value, falling back to legacy environment only if DB is unconfigured."""
     if key not in SENSITIVE_SETTING_KEYS:
         raise ValueError(f"Unsupported sensitive setting: {key}")
-
-    env_value = os.environ.get(key)
-    if env_value:
-        return env_value
 
     from database import db_manager
 
@@ -95,30 +91,39 @@ def get_secret(key, default=""):
     except sqlite3.OperationalError as exc:
         # config is imported before init_db on the first application start.
         if str(exc) == 'no such table: settings':
-            return default
+            return os.environ.get(key, default)
         raise
-    if not stored:
-        return default
-    if stored.startswith(ENCRYPTED_PREFIX):
-        return decrypt_secret(stored)
 
-    # A configured master key authorizes a one-time migration of old values.
-    if stored.startswith("gAAAA"):
-        plaintext = decrypt_secret(stored)
-    else:
-        _raw_encryption_key()  # Fail closed instead of consuming DB plaintext.
-        plaintext = stored
-    set_secret(key, plaintext)
-    return plaintext
+    if stored:
+        if stored.startswith(ENCRYPTED_PREFIX):
+            return decrypt_secret(stored)
+
+        # A configured master key authorizes a one-time migration of old values.
+        if stored.startswith("gAAAA"):
+            plaintext = decrypt_secret(stored)
+        else:
+            _raw_encryption_key()  # Fail closed instead of consuming DB plaintext.
+            plaintext = stored
+        set_secret(key, plaintext)
+        return plaintext
+
+    env_value = os.environ.get(key)
+    if env_value:
+        return env_value
+
+    return default
 
 
 def secret_is_configured(key):
     """Return configuration status without returning the credential itself."""
-    if os.environ.get(key):
-        return True
     from database import db_manager
 
-    return bool(db_manager.get_setting(key, ""))
+    try:
+        if db_manager.get_setting(key, ""):
+            return True
+    except sqlite3.OperationalError:
+        pass
+    return bool(os.environ.get(key))
 
 
 def migrate_plaintext_settings():

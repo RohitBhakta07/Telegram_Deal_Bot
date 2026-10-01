@@ -35,6 +35,11 @@ def main():
         if connection.total_changes != 1:
             raise RuntimeError("Admin account was not updated")
 
+    from credential_validation import invalidate_user_sessions
+    invalidate_user_sessions(new_username)
+    if current_username != new_username:
+        invalidate_user_sessions(current_username)
+
     print("Dashboard login reset successfully.")
     print(f"Login ID: {new_username}")
     return 0

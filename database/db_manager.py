@@ -18,7 +18,7 @@ _connection_cache = threading.local()
 
 def _get_connection(retries=3):
     """SQLite connection with retry logic and per-thread caching."""
-    if hasattr(_connection_cache, 'conn'):
+    if hasattr(_connection_cache, 'conn') and getattr(_connection_cache, 'db_path', None) == DB_PATH:
         try:
             _connection_cache.conn.execute("SELECT 1")
             return _connection_cache.conn
@@ -29,6 +29,7 @@ def _get_connection(retries=3):
             conn = sqlite3.connect(DB_PATH, timeout=15)
             _enable_secure_db_pragmas(conn)
             _connection_cache.conn = conn
+            _connection_cache.db_path = DB_PATH
             return conn
         except sqlite3.OperationalError as e:
             if attempt < retries - 1:
@@ -158,7 +159,7 @@ def init_db():
         default_hash = _hash_password(secrets.token_urlsafe(32))
         cursor.execute("INSERT INTO admin_users (username, password_hash) VALUES (?, ?)",
                        ("admin", default_hash))
-        print("🔒 Dashboard admin initialized. Run reset_dashboard_login.py before login.")
+        print("[INFO] Dashboard admin initialized. Run reset_dashboard_login.py before login.")
 
     # Migrate older DBs that were created before priority column existed
     cursor.execute("PRAGMA table_info(categories)")

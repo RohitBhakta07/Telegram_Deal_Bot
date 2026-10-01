@@ -1,11 +1,23 @@
 """Session-wide pytest configuration ensuring strict isolation from live data and secrets."""
 
 import os
+import sys
 import tempfile
 from pathlib import Path
 
-_test_tmp = tempfile.TemporaryDirectory(prefix="deal_hunter_test_")
-_test_path = Path(_test_tmp.name)
+# Prevent charmap UnicodeEncodeError on Windows redirected stdout
+if hasattr(sys.stdout, 'reconfigure'):
+    try:
+        sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    except Exception:
+        pass
+if hasattr(sys.stderr, 'reconfigure'):
+    try:
+        sys.stderr.reconfigure(encoding='utf-8', errors='replace')
+    except Exception:
+        pass
+
+_test_path = Path(tempfile.mkdtemp(prefix="deal_hunter_test_"))
 
 # Ensure synthetic keys are set before any module loads
 os.environ["ENCRYPTION_KEY"] = "t" * 64

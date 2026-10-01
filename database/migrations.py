@@ -41,7 +41,9 @@ def _migrate_v1_baseline(conn: sqlite3.Connection):
             original_link TEXT UNIQUE,
             affiliate_link TEXT,
             category TEXT,
-            timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+            timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
+            product_image TEXT DEFAULT '',
+            post_type TEXT DEFAULT 'normal'
         )
     """)
     cur.execute("""
@@ -63,7 +65,8 @@ def _migrate_v1_baseline(conn: sqlite3.Connection):
             name TEXT,
             keywords TEXT,
             min_discount INTEGER,
-            priority TEXT DEFAULT 'MEDIUM'
+            priority TEXT DEFAULT 'MEDIUM',
+            post_format TEXT DEFAULT 'default'
         )
     """)
     cur.execute("""
