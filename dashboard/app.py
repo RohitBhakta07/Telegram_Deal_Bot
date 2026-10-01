@@ -20,29 +20,62 @@ _auth_handler.setFormatter(logging.Formatter('%(asctime)s [%(levelname)s] %(mess
 auth_logger.addHandler(_auth_handler)
 auth_logger.propagate = False
 
-# 🛡️ SECURITY: In-memory rate limiter (login brute-force protection)
-_rate_limit_store = {}  # {ip: [timestamp1, timestamp2, ...]}
+# 🛡️ SECURITY: Rate limiter with SQLite persistence across restarts
+_rate_limit_store = {}
 _rate_limit_lock = threading.Lock()
 _instant_post_slot = threading.BoundedSemaphore(1)
 
-def _is_rate_limited(ip_key, max_attempts=5, window_seconds=60):
-    """Return True if IP has exceeded max login attempts in the time window."""
+
+def get_trusted_client_ip():
+    """Retrieve client IP, trusting reverse proxy header only when configured."""
+    trust_proxy = os.environ.get('TRUST_PROXY', '0') == '1' or os.environ.get('APP_ENV') == 'production'
+    if trust_proxy and request.headers.get('X-Forwarded-For'):
+        ips = [ip.strip() for ip in request.headers['X-Forwarded-For'].split(',') if ip.strip()]
+        if ips:
+            return ips[-1]
+    return request.remote_addr or '127.0.0.1'
+
+
+def _is_rate_limited(key, max_attempts=5, window_seconds=60):
+    """Return True if key (IP or user) has exceeded max attempts in the time window, persisted via SQLite."""
     now = time_module.time()
-    with _rate_limit_lock:
-        if ip_key not in _rate_limit_store:
-            _rate_limit_store[ip_key] = []
-        timestamps = _rate_limit_store[ip_key]
-        timestamps[:] = [t for t in timestamps if now - t < window_seconds]
-        if len(timestamps) >= max_attempts:
+    cutoff = now - window_seconds
+    try:
+        conn = db_manager._get_connection()
+        cur = conn.cursor()
+        # Clean expired attempts
+        cur.execute("DELETE FROM runtime_state WHERE key LIKE 'rate:%' AND updated_at < ?", (cutoff,))
+        # Count attempts within window
+        prefix = f"rate:{key}:"
+        cur.execute("SELECT count(*) FROM runtime_state WHERE key LIKE ? AND updated_at >= ?", (f"{prefix}%", cutoff))
+        cnt = cur.fetchone()[0]
+        if cnt >= max_attempts:
+            conn.commit()
             return True
-        timestamps.append(now)
+        # Insert current attempt
+        attempt_id = f"{prefix}{now}:{secrets.token_hex(4)}"
+        cur.execute("INSERT INTO runtime_state (key, value, updated_at) VALUES (?, 'attempt', ?)", (attempt_id, now))
+        conn.commit()
         return False
+    except Exception:
+        # Fallback to thread-safe in-memory store
+        with _rate_limit_lock:
+            if key not in _rate_limit_store:
+                _rate_limit_store[key] = []
+            timestamps = _rate_limit_store[key]
+            timestamps[:] = [t for t in timestamps if now - t < window_seconds]
+            if len(timestamps) >= max_attempts:
+                return True
+            timestamps.append(now)
+            return False
+
 
 # 🛡️ SECURITY: CSRF token management
 def generate_csrf_token():
     if 'csrf_token' not in session:
         session['csrf_token'] = secrets.token_hex(32)
     return session['csrf_token']
+
 
 def csrf_required(f):
     @wraps(f)
@@ -51,10 +84,11 @@ def csrf_required(f):
             token = request.form.get('csrf_token') or request.headers.get('X-CSRF-Token')
             stored = session.get('csrf_token')
             if not stored or not token or not secrets.compare_digest(stored, token):
-                auth_logger.warning(f"CSRF violation attempt from {request.remote_addr}")
+                auth_logger.warning(f"CSRF violation attempt from {get_trusted_client_ip()}")
                 return jsonify({"status": "error", "message": "CSRF validation failed. Please refresh and try again."}), 403
         return f(*args, **kwargs)
     return decorated
+
 
 # Database file path setup
 current_dir = os.path.dirname(os.path.abspath(__file__))
@@ -74,13 +108,20 @@ load_runtime_env()
 app = Flask(__name__)
 app.secret_key = master_secret('FLASK_SECRET_KEY')
 if not app.secret_key or len(app.secret_key) < 32 or app.secret_key == 'generate_at_least_32_random_characters':
+    if os.environ.get('APP_ENV') == 'production':
+        raise RuntimeError("Production requires stable FLASK_SECRET_KEY (at least 32 characters) configured in master environment.")
     app.secret_key = os.urandom(32).hex()
     print("WARNING: FLASK_SECRET_KEY is missing or weak; using a temporary session key.")
 app.permanent_session_lifetime = __import__('datetime').timedelta(minutes=30)
-# 🛡️ SECURITY: Session cookie hardening
+
+# 🛡️ SECURITY: Session cookie and body hardening
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
-# ⚠️ Set SESSION_COOKIE_SECURE=True if using HTTPS (requires SSL certificate)
+app.config['SESSION_COOKIE_SECURE'] = (
+    os.environ.get('APP_ENV') == 'production'
+    or os.environ.get('COOKIE_SECURE', '0') == '1'
+)
+app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024
 
 # 🛡️ SECURITY: Inject CSRF token into all templates
 @app.context_processor
@@ -136,15 +177,20 @@ def login():
 
     error = None
     if request.method == 'POST':
-        # 🛡️ SECURITY: Rate limiting by IP
-        client_ip = request.remote_addr or 'unknown'
-        if _is_rate_limited(f"login:{client_ip}"):
-            auth_logger.warning(f"Rate limit hit for {client_ip}")
+        # 🛡️ SECURITY: Rate limiting by trusted client IP and username
+        client_ip = get_trusted_client_ip()
+        if _is_rate_limited(f"ip:{client_ip}"):
+            auth_logger.warning(f"Rate limit hit for IP {client_ip}")
             error = "❌ Too many attempts. Please wait 60 seconds."
             return render_template('login.html', error=error)
 
         username = request.form.get('username', '').strip()
         password = request.form.get('password', '')
+
+        if username and _is_rate_limited(f"user:{username}"):
+            auth_logger.warning(f"Rate limit hit for username {username} from {client_ip}")
+            error = "❌ Too many attempts for this account. Please wait 60 seconds."
+            return render_template('login.html', error=error)
 
         if len(username) > 254 or any(ord(char) < 32 for char in username):
             auth_logger.warning(f"Rejected malformed username from {client_ip}")
@@ -590,8 +636,15 @@ def get_job_status(job_id):
     """Return status and per-channel outcomes for an outbox job."""
     from database import outbox
     job = outbox.get_job(job_id)
+    wants_html = 'text/html' in request.headers.get('Accept', '') and 'application/json' not in request.headers.get('Accept', '')
+
     if not job:
+        if wants_html:
+            return render_template('job_detail.html', job={"job_id": job_id, "state": "not_found", "channels": []}), 404
         return jsonify(status="error", message="Job not found"), 404
+
+    if wants_html:
+        return render_template('job_detail.html', job=job)
     return jsonify(status="success", job=job)
 
 

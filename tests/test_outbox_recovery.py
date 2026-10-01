@@ -1,6 +1,7 @@
 """Tests for Task 3: Durable Outbox, deduplication, retry bounds, and crash recovery."""
 
 import time
+from unittest.mock import Mock, patch
 import pytest
 from database import db_manager
 from database import outbox
@@ -179,15 +180,17 @@ def test_instant_post_enqueue_and_job_endpoints(outbox_db, monkeypatch):
         sess["csrf_token"] = "csrf-123"
         sess["auth_version"] = 1
 
-    # 1. POST /instant_post_send
-    resp = client.post(
-        "/instant_post_send",
-        data={
-            "product_url": "https://www.flipkart.com/product/p/item?pid=TESTPID99",
-            "post_format": "hot_deal",
-            "csrf_token": "csrf-123",
-        },
-    )
+    # 1. POST /instant_post_send (mock thread start to avoid background scraper in unit test)
+    with patch("threading.Thread") as mock_thread:
+        mock_thread.return_value.start = Mock()
+        resp = client.post(
+            "/instant_post_send",
+            data={
+                "product_url": "https://www.flipkart.com/product/p/item?pid=TESTPID99",
+                "post_format": "hot_deal",
+                "csrf_token": "csrf-123",
+            },
+        )
     assert resp.status_code == 202
     data = resp.get_json()
     assert data["status"] == "accepted"

@@ -136,9 +136,13 @@
         })
             .then(r => r.json())
             .then(data => {
-                if (data.status === 'success') {
+                if (data.status === 'success' || data.status === 'accepted') {
                     msg.className = 'text-sm font-semibold text-emerald-400';
-                    msg.textContent = data.message;
+                    if (data.job_id) {
+                        msg.innerHTML = `${data.message} <br><a href="/jobs/${data.job_id}" class="text-primary hover:underline font-bold mt-1 inline-block">View Live Job Details & Channel Delivery →</a>`;
+                    } else {
+                        msg.textContent = data.message;
+                    }
                     document.getElementById('product_url').value = '';
                 } else {
                     msg.className = 'text-sm font-semibold text-red-500';

@@ -17,8 +17,8 @@
 | **Task 3** | Durable outbox and crash recovery | **COMPLETE** | Implemented `database/outbox.py` with priority claiming, product key deduplication, crash recovery of interrupted jobs (`delivery_unknown`), operator resolution (`suppress`/`retry`) with audit logging, artifact cleanup, and `tests/test_outbox_recovery.py` (8 tests passing). Connected to `instant_post_send` (returns 202 `{status: "accepted", job_id: ...}`), `GET /jobs/<job_id>`, and `POST /jobs/<job_id>/resolve`. |
 | **Task 4** | Structured Telegram results and retries | **COMPLETE** | Implemented `telegram/delivery_result.py` (`SendResult`), `send_telegram_deal_post_structured` in `telegram/bot.py`, integrated with `telegram/deal_media.py` and `publishing.py` with per-channel delivery receipts, and `tests/test_delivery_outcomes.py` (9 tests passing). Full suite of 242 tests passing. |
 | **Task 5** | Coherent evidence, scheduling, and Linux media | **COMPLETE** | Implemented `deal_verification.py` (`verify_for_delivery` with 60s/300s freshness bounds), `time_utils.py` (IST timezone conversions, `ist_today_utc_bounds`), bundled SIL OFL 1.1 font license in `dashboard/static/fonts/OFL.txt`, multi-source font resolution in `telegram/media_frames.py`, deal verified watermark in frames, `rating_count` migration in `analyzer/deal_selector.py` and `database/db_manager.py`, affiliate parameter fallback disabled by default in `affiliate_links.py`, and `tests/test_freshness_and_time.py` (10 tests passing). Full suite of 252 tests passing. |
-| **Task 6** | Public dashboard and inspectable job status | **NEXT** | Pending mobile CSS, CSRF/session security, job detail polling, and `tests/test_production_dashboard.py`. |
-| **Task 7** | Production server, health, and shutdown | PENDING | Pending Waitress runner, preflight checks, `/health/live` and `/health/ready`, watchdog specs. |
+| **Task 6** | Public dashboard and inspectable job status | **COMPLETE** | Replaced runtime CDN with standalone CSS (`dashboard/static/css/dashboard.css`), hardened session cookies (`HttpOnly`, `SameSite=Lax`, `secure` conditional), persistent SQLite login rate limiter surviving restarts, anti-spoofing client IP resolution, job detail and polling UI (`dashboard/templates/job_detail.html`), asset build check (`scripts/build_assets.py`), and `tests/test_production_dashboard.py` (7 tests passing). Full suite of 260 tests passing in 23.43s. |
+| **Task 7** | Production server, health, and shutdown | **NEXT** | Pending Waitress runner, preflight checks, `/health/live` and `/health/ready`, watchdog specs. |
 | **Task 8** | Encrypted backups, restore, and key rotation | PENDING | Pending `backup_manager.py`, scheduled SQLite+session backups, OCI Object Storage integration, restore harness. |
 | **Task 9** | Reproducible packaging and CI | PENDING | Pending Docker Compose, Caddyfile, systemd watchdog units, locked dependencies. |
 | **Task 10** | Oracle, hostname, and controlled data cutover | PENDING | Blocked on external cloud VM availability & owner-provided DuckDNS / bot token. Runbook prepared. |
@@ -50,9 +50,8 @@ These are not blockers for local code implementation/tests (Tasks 1 through 9), 
 
 ## 4. Exact Next Step
 
-Execute **Task 6 — Public dashboard and inspectable job status**:
-- Replace runtime Tailwind CDN with local bundled CSS in `dashboard/static/css/` to eliminate external CDN dependency.
-- Harden session cookies (`secure=True` in production, `HttpOnly=True`, `SameSite=Lax`).
-- Ensure rate limiting on login endpoint survives restarts and trusts only Caddy proxy hop.
-- Add visible job details and polling UI for Instant Post in `dashboard/templates/instant_post.html` and `dashboard/templates/job_detail.html`.
-- Add `tests/test_production_dashboard.py` and verify all tests pass.
+Execute **Task 7 — Production server, health, and shutdown**:
+- Create `runtime_health.py` with `/health/live` (200 when responsive, 503 if frozen >120s) and `/health/ready` (200 when DB/credentials permit operation).
+- Create `scripts/preflight.py` checking keys, DB integrity, data mount, Chromium, session.
+- Update `main.py` and `dashboard/app.py` to run Waitress in controlled thread with main signal handling (60s shutdown budget).
+- Add `tests/test_runtime_health.py` and verify all tests pass.
