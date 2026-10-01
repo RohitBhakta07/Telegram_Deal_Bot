@@ -1,0 +1,57 @@
+# Production Execution Status Ledger
+
+**Document Date:** 2026-10-01 / 2026-10-02 (Asia/Kolkata)  
+**Branch:** `codex/production-readiness`  
+**Base Commit:** `a4e4dc3`  
+**Status:** In Progress — Task 0 Completed, Proceeding to Task 1  
+
+---
+
+## 1. Task Ledger
+
+| Task | Description | Status | Evidence / Verification |
+|---|---|---|---|
+| **Task 0** | Safe baseline and recovery material | **COMPLETE** | Baseline SQLite encrypted backup created at `~/.deal_hunter_recovery/` (SHA256: `dac5c58...`, verified decryptable, integrity check `ok`). Read-only audit script `scripts/audit_readiness.py` created and verified. Test isolation `tests/conftest.py` created; full suite of 213 tests passed in 23.71s with zero failures on Python 3.14.6. |
+| **Task 1** | Stable paths, migrations, and exclusive ownership | **NEXT** | Pending implementation of `database/migrations.py`, `runtime_lock.py`, schema v2 migrations, and `tests/test_storage_migrations.py`. |
+| **Task 2** | Credential persistence and validation | PENDING | Pending `credential_validation.py`, atomic setting updates, and `tests/test_credentials_production.py`. |
+| **Task 3** | Durable outbox and crash recovery | PENDING | Pending `database/outbox.py`, durable job lifecycle, and `tests/test_outbox_recovery.py`. |
+| **Task 4** | Structured Telegram results and retries | PENDING | Pending `telegram/delivery_result.py` (`SendResult`), album delivery verification, and `tests/test_delivery_outcomes.py`. |
+| **Task 5** | Coherent evidence, scheduling, and Linux media | PENDING | Pending `deal_verification.py`, `time_utils.py`, bundled Noto Sans fonts, and `tests/test_freshness_and_time.py`. |
+| **Task 6** | Public dashboard and inspectable job status | PENDING | Pending mobile CSS, CSRF/session security, job detail polling, and `tests/test_production_dashboard.py`. |
+| **Task 7** | Production server, health, and shutdown | PENDING | Pending Waitress runner, preflight checks, `/health/live` and `/health/ready`, watchdog specs. |
+| **Task 8** | Encrypted backups, restore, and key rotation | PENDING | Pending `backup_manager.py`, scheduled SQLite+session backups, OCI Object Storage integration, restore harness. |
+| **Task 9** | Reproducible packaging and CI | PENDING | Pending Docker Compose, Caddyfile, systemd watchdog units, locked dependencies. |
+| **Task 10** | Oracle, hostname, and controlled data cutover | PENDING | Blocked on external cloud VM availability & owner-provided DuckDNS / bot token. Runbook prepared. |
+| **Task 11** | Live pilot and 48-hour validation | PENDING | Blocked on Task 10 and authorized private test channel. |
+
+---
+
+## 2. Environment & Tool Discovery
+
+- **Host OS:** Windows (workspace at `C:\Users\hp\OneDrive\Desktop\Telegram_BOt_2\deal-hunter-bot`)
+- **Python:** 3.14.6 (system), 3.13.4 (`.venv`), `uv` available (can install Python 3.11 for target parity)
+- **Local Tools:** Git (present), SSH (present), Docker (absent locally, target runs Linux Docker Compose), OCI CLI (absent locally)
+- **SQLite Database:** `database/bot_data.db` (385,024 bytes, integrity ok, 163 sent deals, 3 categories, 1 channel)
+- **Sensitive Settings in DB:** 5 keys encrypted under `enc:v1:`
+- **Telethon Session on disk:** Absent currently in checkout (will be required for live ExtraPe userbot publishing)
+
+---
+
+## 3. External Blockers & Required Human Inputs
+
+These are not blockers for local code implementation/tests (Tasks 1 through 9), but are required for live cloud deployment (Tasks 10 & 11):
+1. **Replacement Telegram Bot Token:** Generated via BotFather, to be entered securely in dashboard settings (HTTP 401 on legacy token).
+2. **Private Test Channel ID:** Authorized channel designated for testing before rollout.
+3. **Oracle Cloud Account / VM:** Always Free ARM64 VM (2 OCPUs / 12 GB RAM) or owner-provided Linux server.
+4. **DuckDNS Subdomain / Domain:** Free hostname pointing to the VM IP for automatic Caddy HTTPS.
+5. **Telegram Userbot Session / OTP:** For live affiliate link conversions via ExtraPe.
+
+---
+
+## 4. Exact Next Step
+
+Execute **Task 1 — Stable paths, migrations, and exclusive ownership**:
+- Create `database/migrations.py` with transactional version tracking (`schema_version` table) and new tables (`jobs`, `job_channels`, `delivery_receipts`, `credential_checks`, `runtime_state`, `audit_events`).
+- Create `runtime_lock.py` with cross-platform advisory file locking for single worker instance exclusivity.
+- Centralize data root configuration in `runtime_env.py`.
+- Create `tests/test_storage_migrations.py` and verify all tests pass.
