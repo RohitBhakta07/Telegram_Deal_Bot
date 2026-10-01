@@ -16,8 +16,8 @@
 | **Task 2** | Credential persistence and validation | **COMPLETE** | Implemented `credential_validation.py` (`save_credentials_atomic`, versioned checks, session revocation), `scripts/import_legacy_credentials.py`, DB-precedence in `secret_store.py`, `POST /credentials/validate` endpoint, auth version enforcement in `dashboard/app.py`, and `tests/test_credentials_production.py`. All 226 tests passed in 16.45s. |
 | **Task 3** | Durable outbox and crash recovery | **COMPLETE** | Implemented `database/outbox.py` with priority claiming, product key deduplication, crash recovery of interrupted jobs (`delivery_unknown`), operator resolution (`suppress`/`retry`) with audit logging, artifact cleanup, and `tests/test_outbox_recovery.py` (8 tests passing). Connected to `instant_post_send` (returns 202 `{status: "accepted", job_id: ...}`), `GET /jobs/<job_id>`, and `POST /jobs/<job_id>/resolve`. |
 | **Task 4** | Structured Telegram results and retries | **COMPLETE** | Implemented `telegram/delivery_result.py` (`SendResult`), `send_telegram_deal_post_structured` in `telegram/bot.py`, integrated with `telegram/deal_media.py` and `publishing.py` with per-channel delivery receipts, and `tests/test_delivery_outcomes.py` (9 tests passing). Full suite of 242 tests passing. |
-| **Task 5** | Coherent evidence, scheduling, and Linux media | **NEXT** | Pending `deal_verification.py`, `time_utils.py`, bundled Noto Sans fonts, and `tests/test_freshness_and_time.py`. |
-| **Task 6** | Public dashboard and inspectable job status | PENDING | Pending mobile CSS, CSRF/session security, job detail polling, and `tests/test_production_dashboard.py`. |
+| **Task 5** | Coherent evidence, scheduling, and Linux media | **COMPLETE** | Implemented `deal_verification.py` (`verify_for_delivery` with 60s/300s freshness bounds), `time_utils.py` (IST timezone conversions, `ist_today_utc_bounds`), bundled SIL OFL 1.1 font license in `dashboard/static/fonts/OFL.txt`, multi-source font resolution in `telegram/media_frames.py`, deal verified watermark in frames, `rating_count` migration in `analyzer/deal_selector.py` and `database/db_manager.py`, affiliate parameter fallback disabled by default in `affiliate_links.py`, and `tests/test_freshness_and_time.py` (10 tests passing). Full suite of 252 tests passing. |
+| **Task 6** | Public dashboard and inspectable job status | **NEXT** | Pending mobile CSS, CSRF/session security, job detail polling, and `tests/test_production_dashboard.py`. |
 | **Task 7** | Production server, health, and shutdown | PENDING | Pending Waitress runner, preflight checks, `/health/live` and `/health/ready`, watchdog specs. |
 | **Task 8** | Encrypted backups, restore, and key rotation | PENDING | Pending `backup_manager.py`, scheduled SQLite+session backups, OCI Object Storage integration, restore harness. |
 | **Task 9** | Reproducible packaging and CI | PENDING | Pending Docker Compose, Caddyfile, systemd watchdog units, locked dependencies. |
@@ -50,8 +50,9 @@ These are not blockers for local code implementation/tests (Tasks 1 through 9), 
 
 ## 4. Exact Next Step
 
-Execute **Task 5 — Coherent evidence, scheduling, and Linux media**:
-- Create `deal_verification.py` returning coherent verified payload with `product_key`, price, discount, availability, screenshot path, and observation timestamp.
-- Create `time_utils.py` with IST timezone conversions and boundary calculations.
-- Bundle SIL OFL licensed Noto Sans fonts (Regular & Bold) in `dashboard/static/fonts/` for Linux headless rendering with rupee sign (₹) support.
-- Create `tests/test_freshness_and_time.py` covering age limits, IST calculations, and font rendering.
+Execute **Task 6 — Public dashboard and inspectable job status**:
+- Replace runtime Tailwind CDN with local bundled CSS in `dashboard/static/css/` to eliminate external CDN dependency.
+- Harden session cookies (`secure=True` in production, `HttpOnly=True`, `SameSite=Lax`).
+- Ensure rate limiting on login endpoint survives restarts and trusts only Caddy proxy hop.
+- Add visible job details and polling UI for Instant Post in `dashboard/templates/instant_post.html` and `dashboard/templates/job_detail.html`.
+- Add `tests/test_production_dashboard.py` and verify all tests pass.

@@ -53,6 +53,7 @@ def test_affiliate_failure_holds_post_and_fallback_uses_latest_settings(monkeypa
     monkeypatch.setattr(links.config, '_load_secret', lambda key: settings.get(key, ''))
     url = 'https://www.flipkart.com/item/p/123?pid=ABC'
     assert links.get_affiliate_link(url) is None
+    settings['AFFILIATE_PARAM_FALLBACK'] = 'ON'
     settings['EXTRAPE_AFFID'] = 'our-account'
     assert 'affid=our-account' in links.get_affiliate_link(url)
     assert links.get_affiliate_link('https://fkrt.it/short') is None

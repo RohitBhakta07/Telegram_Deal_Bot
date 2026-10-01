@@ -559,7 +559,20 @@ def get_setting(key, default_value=None):
         cursor = conn.cursor()
         cursor.execute("SELECT value FROM settings WHERE key=?", (key,))
         result = cursor.fetchone()
-        return result[0] if result else default_value
+        if result:
+            return result[0]
+        # Backwards compatibility migration fallback for rating count
+        if key == 'MIN_RATING_COUNT':
+            cursor.execute("SELECT value FROM settings WHERE key='MIN_BUYERS_COUNT'")
+            r = cursor.fetchone()
+            if r:
+                return r[0]
+        elif key == 'ALLOW_MISSING_RATINGS':
+            cursor.execute("SELECT value FROM settings WHERE key='ALLOW_MISSING_BUYERS'")
+            r = cursor.fetchone()
+            if r:
+                return r[0]
+        return default_value
     finally:
         conn.close()
 
@@ -570,6 +583,34 @@ def update_setting(key, value):
         cursor.execute("REPLACE INTO settings (key, value) VALUES (?, ?)", (key, str(value)))
         conn.commit()
         return True
+    finally:
+        conn.close()
+
+
+def set_runtime_state(key, value, *, now=None):
+    """Store runtime state progress, deadlines, or heartbeats in runtime_state table."""
+    if now is None:
+        now = time.time()
+    conn = _get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "REPLACE INTO runtime_state (key, value, updated_at) VALUES (?, ?, ?)",
+            (str(key), str(value), float(now)),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def get_runtime_state(key, default=None):
+    """Retrieve runtime state progress or deadline."""
+    conn = _get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT value FROM runtime_state WHERE key=?", (str(key),))
+        row = cur.fetchone()
+        return row[0] if row else default
     finally:
         conn.close()
 

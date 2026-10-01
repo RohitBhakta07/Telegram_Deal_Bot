@@ -12,10 +12,39 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FRAME_DIR = os.path.join(BASE_DIR, "temp_media_frames")
+from pathlib import Path
+from time_utils import format_ist_time
+
 FRAME_SIZE = (1080, 1350)
 
-FONT_REGULAR = r"C:\Windows\Fonts\segoeui.ttf"
-FONT_BOLD = r"C:\Windows\Fonts\segoeuib.ttf"
+
+def resolve_font_path(bold=False):
+    """Resolve best available TrueType font across bundled static, Linux system, and Windows."""
+    static_font_dir = Path(__file__).resolve().parent.parent / "dashboard" / "static" / "fonts"
+    candidates = []
+    if bold:
+        candidates.extend([
+            static_font_dir / "NotoSans-Bold.ttf",
+            static_font_dir / "DejaVuSans-Bold.ttf",
+            Path("/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf"),
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+            Path(r"C:\Windows\Fonts\segoeuib.ttf"),
+            Path(r"C:\Windows\Fonts\arialbd.ttf"),
+        ])
+    else:
+        candidates.extend([
+            static_font_dir / "NotoSans-Regular.ttf",
+            static_font_dir / "DejaVuSans.ttf",
+            Path("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf"),
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+            Path(r"C:\Windows\Fonts\segoeui.ttf"),
+            Path(r"C:\Windows\Fonts\arial.ttf"),
+        ])
+    for p in candidates:
+        if p.is_file():
+            return str(p)
+    return None
+
 
 BG = "#F4F7FB"
 NAVY = "#111827"
@@ -29,11 +58,13 @@ BORDER = "#DDE5F0"
 
 
 def _font(size, bold=False):
-    path = FONT_BOLD if bold else FONT_REGULAR
-    try:
-        return ImageFont.truetype(path, size=size)
-    except OSError:
-        return ImageFont.load_default()
+    path = resolve_font_path(bold)
+    if path:
+        try:
+            return ImageFont.truetype(path, size=size)
+        except Exception:
+            pass
+    return ImageFont.load_default()
 
 
 def _ensure_dir():
@@ -211,8 +242,8 @@ def _build_price_frame(deal, screenshot, product_image, output_path):
     rating_match = re.search(r'([1-5](?:\.\d+)?)', raw_rating)
     rating = f"{rating_match.group(1)} / 5" if rating_match else "New / Unrated"
     draw.rounded_rectangle((86, 1008, 470, 1063), radius=27, fill=PALE_BLUE)
-    draw.text((112, 1018), f"Rating  {rating}", font=_font(23, True), fill=BLUE)
-    verified = datetime.now().strftime("Verified %d %b, %I:%M %p")
+    v_epoch = deal.get("verified_at")
+    verified = format_ist_time(v_epoch, "Verified %d %b, %I:%M %p IST") if v_epoch else format_ist_time(fmt="Verified %d %b, %I:%M %p IST")
     bbox = draw.textbbox((0, 0), verified, font=_font(20))
     draw.text((986 - bbox[2], 1022), verified, font=_font(20), fill=MUTED)
     draw.line((86, 1110, 986, 1110), fill=BORDER, width=2)
