@@ -28,10 +28,16 @@ def post_deal_message(send_deal_post_fn, chat_id, message, deal):
             deal["price_frame_path"] = price_frame
         except Exception as e:
             print(f"  [Media] Professional frame generation failed: {e}")
+            if hasattr(send_deal_post_fn, "__name__") and "structured" in send_deal_post_fn.__name__:
+                from telegram.delivery_result import SendResult
+                return SendResult(outcome="rejected", error_code="FRAME_GENERATION_FAILED")
             return None
 
     if not (product_frame and price_frame):
         print("  [Media] Two valid framed photos are required; post held back.")
+        if hasattr(send_deal_post_fn, "__name__") and "structured" in send_deal_post_fn.__name__:
+            from telegram.delivery_result import SendResult
+            return SendResult(outcome="rejected", error_code="MISSING_FRAMES")
         return None
 
     print("  [Media] Sending professional 2-photo portrait album")

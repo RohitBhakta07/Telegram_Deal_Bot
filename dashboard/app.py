@@ -485,15 +485,47 @@ def instant_post_send():
     post_format = request.form.get('post_format', 'default')
 
     if not product_url:
-        return jsonify({"status": "error", "message": "❌ Link khali hai! Flipkart ka link paste karo."})
+        return jsonify({"status": "error", "message": "❌ Link khali hai! Flipkart ka link paste karo."}), 400
 
     if not _is_allowed_flipkart_url(product_url):
-        return jsonify({"status": "error", "message": "❌ Yeh Flipkart ka link nahi hai! Sirf Flipkart links paste karo."})
+        return jsonify({"status": "error", "message": "❌ Yeh Flipkart ka link nahi hai! Sirf Flipkart links paste karo."}), 400
+
+    channels = db_manager.get_all_channels()
+    if not channels:
+        return jsonify({"status": "error", "message": "❌ Channel configured nahi hai! Pehle Settings mein channel add karo."}), 400
+
+    channel_ids = [str(c[0]) for c in channels]
+
+    from database import outbox
+    from telegram.delivery_result import SendResult
+
+    # Check deduplication / enqueue into outbox
+    job_payload = {
+        "url": product_url,
+        "link": product_url,
+        "post_format": post_format,
+        "kind": "instant",
+    }
+    job_id = outbox.enqueue_job(
+        job_payload,
+        channel_ids,
+        kind="instant",
+        priority=100,
+        original_url=product_url,
+    )
+    if not job_id:
+        return jsonify(
+            status="error",
+            message="❌ Yeh deal pehle hi post ho chuki hai ya abhi processing mein hai.",
+        ), 409
 
     if not _instant_post_slot.acquire(blocking=False):
-        return jsonify(status='error', message='An instant post is already processing. Try again later.'), 409
+        return jsonify(
+            status="error",
+            message="An instant post is already processing in the background. Try again shortly.",
+        ), 409
 
-    def process_instant_post(url, chosen_format):
+    def process_instant_post(jid, url, chosen_format, target_channel_ids):
         from scraper.browser_pool import cleanup_thread
         from telegram.deal_media import cleanup_deal_media
         deal = None
@@ -505,10 +537,14 @@ def instant_post_send():
             deal = scrape_single_product(url)
             if not deal:
                 logging.getLogger('dealbuddy').warning('Instant post: product verification failed.')
+                for ch in target_channel_ids:
+                    outbox.finish_attempt(jid, ch, SendResult(outcome="rejected", error_code="PRODUCT_VERIFICATION_FAILED"))
                 return
             affiliate = get_affiliate_link(deal.get('link') or url)
             if not affiliate:
                 logging.getLogger('dealbuddy').warning('Instant post held: affiliate conversion failed.')
+                for ch in target_channel_ids:
+                    outbox.finish_attempt(jid, ch, SendResult(outcome="rejected", error_code="AFFILIATE_CONVERSION_FAILED"))
                 return
             deal.setdefault('link', url)
             fmt = resolve_post_format(
@@ -516,8 +552,10 @@ def instant_post_send():
                 default_format=db_manager.get_setting('DEFAULT_POST_FORMAT', 'hot_deal'),
                 flash_format=db_manager.get_setting('FLASH_POST_FORMAT', 'mega_loot'),
             )
-            count = publish_deal(deal, build_deal_message(deal, affiliate, fmt),
-                                 affiliate, 'INSTANT POST', 'instant')
+            count = publish_deal(
+                deal, build_deal_message(deal, affiliate, fmt),
+                affiliate, 'INSTANT POST', 'instant', job_id=jid
+            )
             logging.getLogger('dealbuddy').info('Instant post: delivered to %s channels.', count)
         except Exception as exc:
             logging.getLogger('dealbuddy').error('Instant post failed (%s)', type(exc).__name__)
@@ -530,11 +568,52 @@ def instant_post_send():
                 _instant_post_slot.release()
 
     try:
-        threading.Thread(target=process_instant_post, args=(product_url, post_format), daemon=True).start()
+        threading.Thread(
+            target=process_instant_post,
+            args=(job_id, product_url, post_format, channel_ids),
+            daemon=True,
+        ).start()
     except Exception:
         _instant_post_slot.release()
         raise
-    return jsonify(status='success', message='Processing accepted. Delivery is not confirmed yet; check logs and post history.'), 202
+
+    return jsonify(
+        status="accepted",
+        job_id=job_id,
+        message="Processing accepted. Delivery is not confirmed yet; check job status.",
+    ), 202
+
+
+@app.route('/jobs/<job_id>', methods=['GET'])
+@login_required
+def get_job_status(job_id):
+    """Return status and per-channel outcomes for an outbox job."""
+    from database import outbox
+    job = outbox.get_job(job_id)
+    if not job:
+        return jsonify(status="error", message="Job not found"), 404
+    return jsonify(status="success", job=job)
+
+
+@app.route('/jobs/<job_id>/resolve', methods=['POST'])
+@login_required
+@csrf_required
+def resolve_job_unknown(job_id):
+    """Resolve an ambiguous delivery_unknown channel as 'suppress' or 'retry'."""
+    from database import outbox
+    channel_id = request.form.get('channel_id', '').strip()
+    action = request.form.get('action', '').strip().lower()
+    reason = request.form.get('reason', 'Operator resolution').strip()
+    actor = session.get('user', 'admin')
+
+    if not channel_id or action not in ('suppress', 'retry'):
+        return jsonify(status="error", message="Invalid channel or action (must be 'suppress' or 'retry')"), 400
+
+    try:
+        outbox.resolve_unknown(job_id, channel_id, action, reason, actor)
+        return jsonify(status="success", message=f"Channel {channel_id} resolved as {action}.")
+    except Exception as exc:
+        return jsonify(status="error", message=str(exc)), 400
 
 # ==========================================
 # 📋 POST HISTORY TAB

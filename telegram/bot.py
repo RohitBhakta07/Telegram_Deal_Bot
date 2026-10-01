@@ -90,33 +90,132 @@ def _valid_album_response(response):
     return _valid_response(response, album=True)
 
 
-def _send_two_file_album(token, chat_id, caption, product_path, price_path):
-    """Upload two matching local portrait cards as one Telegram media group."""
-    url = f"https://api.telegram.org/bot{token}/sendMediaGroup"
+from telegram.delivery_result import SendResult
+
+
+def send_telegram_deal_post_structured(
+    text,
+    chat_id,
+    product_image_path=None,
+    price_screenshot_path=None,
+) -> SendResult:
+    """Strict structured 2-photo Telegram album posting returning SendResult.
+    
+    Verifies chat_id, token, matching frames, strict Telegram response schema,
+    matching media_group_id, and channel identity.
+    """
+    if not chat_id:
+        return SendResult(outcome="rejected", error_code="MISSING_CHAT_ID")
+
+    clean_token = _token()
+    if not clean_token:
+        return SendResult(outcome="invalid_credentials", error_code="MISSING_BOT_TOKEN")
+
+    has_product_file = bool(product_image_path and os.path.isfile(product_image_path))
+    has_price = bool(price_screenshot_path and os.path.isfile(price_screenshot_path))
+    if not (has_product_file and has_price):
+        return SendResult(outcome="rejected", error_code="MISSING_FRAMES")
+
+    safe_caption = (text or "")[:TELEGRAM_PHOTO_CAPTION_MAX]
+    url = f"https://api.telegram.org/bot{clean_token}/sendMediaGroup"
     media = [
-        {"type": "photo", "media": "attach://product_frame", "caption": caption, "parse_mode": "HTML"},
+        {"type": "photo", "media": "attach://product_frame", "caption": safe_caption, "parse_mode": "HTML"},
         {"type": "photo", "media": "attach://price_frame"},
     ]
+
     try:
-        with open(product_path, "rb") as product_file, open(price_path, "rb") as price_file:
+        with open(product_image_path, "rb") as product_file, open(price_screenshot_path, "rb") as price_file:
             response = requests.post(
                 url,
                 data={"chat_id": chat_id, "media": json.dumps(media)},
                 files={"product_frame": product_file, "price_frame": price_file},
                 timeout=45,
             )
-        result = _valid_album_response(response)
-        if result:
-            print(f"[Telegram] Professional 2-photo album sent: {chat_id}")
-            return result
-        print(f"[Telegram] Framed album rejected (HTTP {response.status_code}).")
-    except Exception as e:
-        # Request exceptions and upstream bodies can include the token URL.
-        print(f"[Telegram] Framed album error: {type(e).__name__}")
+    except requests.exceptions.ConnectTimeout:
+        return SendResult(outcome="retryable", error_code="CONNECT_TIMEOUT")
+    except requests.exceptions.ConnectionError:
+        return SendResult(outcome="retryable", error_code="CONNECTION_ERROR")
+    except requests.exceptions.ReadTimeout:
+        return SendResult(outcome="unknown", error_code="READ_TIMEOUT")
+    except Exception as exc:
+        return SendResult(outcome="unknown", error_code=f"NETWORK_ERROR_{type(exc).__name__}")
 
-    # Do not degrade into separate messages: that would break the requested
-    # side-by-side Telegram album and could leave the channel with one photo.
-    print("[Telegram] Strict 2-photo mode: post held for a later retry.")
+    if response.status_code == 429:
+        retry_after = 10
+        try:
+            retry_after = response.json().get("parameters", {}).get("retry_after", 10)
+        except Exception:
+            pass
+        return SendResult(outcome="retryable", retry_after=retry_after, error_code="RATE_LIMITED_429")
+
+    if response.status_code == 401:
+        return SendResult(outcome="invalid_credentials", error_code="UNAUTHORIZED_401")
+
+    if response.status_code == 403:
+        return SendResult(outcome="forbidden", error_code="FORBIDDEN_403")
+
+    if 500 <= response.status_code <= 599:
+        return SendResult(outcome="unknown", error_code=f"SERVER_ERROR_{response.status_code}")
+
+    if response.status_code != 200:
+        return SendResult(outcome="rejected", error_code=f"HTTP_{response.status_code}")
+
+    try:
+        data = response.json()
+    except Exception:
+        return SendResult(outcome="unknown", error_code="MALFORMED_JSON")
+
+    if not isinstance(data, dict) or data.get("ok") is not True:
+        return SendResult(outcome="unknown", error_code="RESPONSE_NOT_OK")
+
+    result = data.get("result")
+    if not isinstance(result, list) or len(result) != 2:
+        return SendResult(outcome="unknown", error_code="INCOMPLETE_MEDIA_GROUP")
+
+    m1, m2 = result[0], result[1]
+    if not (_valid_message(m1) and _valid_message(m2)) or m1["message_id"] == m2["message_id"]:
+        return SendResult(outcome="unknown", error_code="INVALID_MESSAGE_IDS")
+
+    mg1 = m1.get("media_group_id")
+    mg2 = m2.get("media_group_id")
+    if (mg1 and not mg2) or (mg2 and not mg1) or (mg1 and mg2 and mg1 != mg2):
+        return SendResult(outcome="unknown", error_code="MISMATCHED_MEDIA_GROUP_ID")
+
+    for m in (m1, m2):
+        chat_info = m.get("chat")
+        if isinstance(chat_info, dict) and "id" in chat_info:
+            ret_chat_id = str(chat_info["id"])
+            target_chat_id = str(chat_id)
+            if target_chat_id.lstrip("-").isdigit() and ret_chat_id != target_chat_id:
+                return SendResult(outcome="unknown", error_code="CHANNEL_MISMATCH")
+
+    return SendResult(
+        outcome="delivered",
+        message_ids=(m1["message_id"], m2["message_id"]),
+        media_group_id=str(mg1),
+    )
+
+
+def _send_two_file_album(token, chat_id, caption, product_path, price_path):
+    """Upload two matching local portrait cards as one Telegram media group."""
+    structured = send_telegram_deal_post_structured(
+        text=caption,
+        chat_id=chat_id,
+        product_image_path=product_path,
+        price_screenshot_path=price_path,
+    )
+    if structured.is_success:
+        print(f"[Telegram] Professional 2-photo album sent: {chat_id}")
+        return {
+            "ok": True,
+            "result": [
+                {"message_id": structured.message_ids[0], "media_group_id": structured.media_group_id},
+                {"message_id": structured.message_ids[1], "media_group_id": structured.media_group_id},
+            ],
+            "media_group_id": structured.media_group_id,
+        }
+
+    print(f"[Telegram] Strict 2-photo mode: outcome={structured.outcome}, error={structured.error_code}")
     return None
 
 

@@ -14,9 +14,9 @@
 | **Task 0** | Safe baseline and recovery material | **COMPLETE** | Baseline SQLite encrypted backup created at `~/.deal_hunter_recovery/` (SHA256: `dac5c58...`, verified decryptable, integrity check `ok`). Read-only audit script `scripts/audit_readiness.py` created and verified. Test isolation `tests/conftest.py` created; full suite of 213 tests passed in 23.71s with zero failures on Python 3.14.6. |
 | **Task 1** | Stable paths, migrations, and exclusive ownership | **COMPLETE** | Implemented `database/migrations.py` (v1 & v2 schema: `jobs`, `job_channels`, `delivery_receipts`, `credential_checks`, `runtime_state`, `audit_events`), `runtime_lock.py` (cross-platform OS advisory file lock for worker exclusivity), centralized paths in `runtime_env.py` (`database_path`, `sessions_dir`, `jobs_dir`), and `tests/test_storage_migrations.py`. All 218 tests passed. |
 | **Task 2** | Credential persistence and validation | **COMPLETE** | Implemented `credential_validation.py` (`save_credentials_atomic`, versioned checks, session revocation), `scripts/import_legacy_credentials.py`, DB-precedence in `secret_store.py`, `POST /credentials/validate` endpoint, auth version enforcement in `dashboard/app.py`, and `tests/test_credentials_production.py`. All 226 tests passed in 16.45s. |
-| **Task 3** | Durable outbox and crash recovery | **NEXT** | Pending `database/outbox.py`, durable job lifecycle, priority queue replacement, and `tests/test_outbox_recovery.py`. |
-| **Task 4** | Structured Telegram results and retries | PENDING | Pending `telegram/delivery_result.py` (`SendResult`), album delivery verification, and `tests/test_delivery_outcomes.py`. |
-| **Task 5** | Coherent evidence, scheduling, and Linux media | PENDING | Pending `deal_verification.py`, `time_utils.py`, bundled Noto Sans fonts, and `tests/test_freshness_and_time.py`. |
+| **Task 3** | Durable outbox and crash recovery | **COMPLETE** | Implemented `database/outbox.py` with priority claiming, product key deduplication, crash recovery of interrupted jobs (`delivery_unknown`), operator resolution (`suppress`/`retry`) with audit logging, artifact cleanup, and `tests/test_outbox_recovery.py` (8 tests passing). Connected to `instant_post_send` (returns 202 `{status: "accepted", job_id: ...}`), `GET /jobs/<job_id>`, and `POST /jobs/<job_id>/resolve`. |
+| **Task 4** | Structured Telegram results and retries | **COMPLETE** | Implemented `telegram/delivery_result.py` (`SendResult`), `send_telegram_deal_post_structured` in `telegram/bot.py`, integrated with `telegram/deal_media.py` and `publishing.py` with per-channel delivery receipts, and `tests/test_delivery_outcomes.py` (9 tests passing). Full suite of 242 tests passing. |
+| **Task 5** | Coherent evidence, scheduling, and Linux media | **NEXT** | Pending `deal_verification.py`, `time_utils.py`, bundled Noto Sans fonts, and `tests/test_freshness_and_time.py`. |
 | **Task 6** | Public dashboard and inspectable job status | PENDING | Pending mobile CSS, CSRF/session security, job detail polling, and `tests/test_production_dashboard.py`. |
 | **Task 7** | Production server, health, and shutdown | PENDING | Pending Waitress runner, preflight checks, `/health/live` and `/health/ready`, watchdog specs. |
 | **Task 8** | Encrypted backups, restore, and key rotation | PENDING | Pending `backup_manager.py`, scheduled SQLite+session backups, OCI Object Storage integration, restore harness. |
@@ -50,8 +50,8 @@ These are not blockers for local code implementation/tests (Tasks 1 through 9), 
 
 ## 4. Exact Next Step
 
-Execute **Task 1 — Stable paths, migrations, and exclusive ownership**:
-- Create `database/migrations.py` with transactional version tracking (`schema_version` table) and new tables (`jobs`, `job_channels`, `delivery_receipts`, `credential_checks`, `runtime_state`, `audit_events`).
-- Create `runtime_lock.py` with cross-platform advisory file locking for single worker instance exclusivity.
-- Centralize data root configuration in `runtime_env.py`.
-- Create `tests/test_storage_migrations.py` and verify all tests pass.
+Execute **Task 5 — Coherent evidence, scheduling, and Linux media**:
+- Create `deal_verification.py` returning coherent verified payload with `product_key`, price, discount, availability, screenshot path, and observation timestamp.
+- Create `time_utils.py` with IST timezone conversions and boundary calculations.
+- Bundle SIL OFL licensed Noto Sans fonts (Regular & Bold) in `dashboard/static/fonts/` for Linux headless rendering with rupee sign (₹) support.
+- Create `tests/test_freshness_and_time.py` covering age limits, IST calculations, and font rendering.
