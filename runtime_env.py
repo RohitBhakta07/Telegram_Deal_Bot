@@ -21,8 +21,32 @@ def private_env_path():
 
 
 def private_data_dir():
-    """Directory for credential-equivalent runtime state such as sessions."""
+    """Directory for persistent runtime state, database, sessions, and artifacts."""
+    override = os.environ.get("DEAL_HUNTER_DATA_DIR")
+    if override:
+        return Path(override).expanduser().resolve()
     return private_env_path().parent
+
+
+def database_path():
+    """Return the centralized database path."""
+    override_data = os.environ.get("DEAL_HUNTER_DATA_DIR")
+    if override_data:
+        return Path(override_data).expanduser().resolve() / "bot_data.db"
+    repo_db = BASE_DIR / "database" / "bot_data.db"
+    if repo_db.exists():
+        return repo_db
+    return private_data_dir() / "bot_data.db"
+
+
+def sessions_dir():
+    """Directory for Telethon sessions."""
+    return private_data_dir() / "sessions"
+
+
+def jobs_dir():
+    """Directory for temporary media and job artifacts."""
+    return private_data_dir() / "jobs"
 
 
 def master_secret(name):

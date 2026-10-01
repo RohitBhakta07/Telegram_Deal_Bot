@@ -604,36 +604,49 @@ def wait_between_rounds(deal_queue, stop_event, wait_seconds, flash_seconds):
 
 
 if __name__ == "__main__":
+    from runtime_lock import WorkerLock, WorkerAlreadyRunningError
+
+    worker_lock = WorkerLock()
     try:
-        db_manager.init_db()
-        log_info("Database initialized.")
-    except Exception as e:
-        log_error(f"CRITICAL: Database init failed ({type(e).__name__})")
-        raise SystemExit(1)
+        worker_lock.acquire()
+    except WorkerAlreadyRunningError as exc:
+        log_error(f"Cannot start worker: {exc}")
+        print(f"CRITICAL: {exc}", file=sys.stderr)
+        sys.exit(1)
 
-    # Start dashboard
-    from dashboard.app import app
-    log_info("Starting Dashboard on port 8000...")
-
-    def start_dashboard():
+    try:
         try:
-            app.run(host=os.environ.get('DASHBOARD_HOST', '127.0.0.1'), port=8000, use_reloader=False, debug=False)
+            db_manager.init_db()
+            log_info("Database initialized.")
         except Exception as e:
-            log_error(f"Dashboard error: {e}")
+            log_error(f"CRITICAL: Database init failed ({type(e).__name__})")
+            raise SystemExit(1)
 
-    threading.Thread(target=start_dashboard, daemon=True).start()
+        # Start dashboard
+        from dashboard.app import app
+        log_info("Starting Dashboard on port 8000...")
 
-    # Main bot loop with crash recovery
-    while True:
-        try:
-            run_bot()
-            if runtime_control.consume_restart():
-                continue
-            break
-        except KeyboardInterrupt:
-            log_info("Bot stopped manually (Ctrl+C).")
-            break
-        except Exception as e:
-            log_error(f"BOT CRASH: {e}")
-            log_info("Auto-restart in 30 seconds...")
-            time.sleep(30)
+        def start_dashboard():
+            try:
+                app.run(host=os.environ.get('DASHBOARD_HOST', '127.0.0.1'), port=8000, use_reloader=False, debug=False)
+            except Exception as e:
+                log_error(f"Dashboard error: {e}")
+
+        threading.Thread(target=start_dashboard, daemon=True).start()
+
+        # Main bot loop with crash recovery
+        while True:
+            try:
+                run_bot()
+                if runtime_control.consume_restart():
+                    continue
+                break
+            except KeyboardInterrupt:
+                log_info("Bot stopped manually (Ctrl+C).")
+                break
+            except Exception as e:
+                log_error(f"BOT CRASH: {e}")
+                log_info("Auto-restart in 30 seconds...")
+                time.sleep(30)
+    finally:
+        worker_lock.release()

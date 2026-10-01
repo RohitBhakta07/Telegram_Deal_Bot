@@ -8,8 +8,10 @@ import hashlib
 import hmac
 import secrets
 
+from runtime_env import database_path
+
 # Database file path setup
-DB_PATH = os.path.join(os.path.dirname(__file__), 'bot_data.db')
+DB_PATH = str(database_path())
 
 # Connection pool for thread safety
 _connection_cache = threading.local()
@@ -78,6 +80,9 @@ def validate_admin_password(password):
     return True, ""
 
 def init_db():
+    from database import migrations
+    migrations.run_migrations(DB_PATH)
+
     conn = _get_connection()
     cursor = conn.cursor()
     cursor.execute('''CREATE TABLE IF NOT EXISTS channel_deliveries (
