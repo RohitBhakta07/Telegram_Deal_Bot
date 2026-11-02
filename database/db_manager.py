@@ -8,15 +8,17 @@ import hashlib
 import hmac
 import secrets
 
+from runtime_env import database_path
+
 # Database file path setup
-DB_PATH = os.path.join(os.path.dirname(__file__), 'bot_data.db')
+DB_PATH = str(database_path())
 
 # Connection pool for thread safety
 _connection_cache = threading.local()
 
 def _get_connection(retries=3):
     """SQLite connection with retry logic and per-thread caching."""
-    if hasattr(_connection_cache, 'conn'):
+    if hasattr(_connection_cache, 'conn') and getattr(_connection_cache, 'db_path', None) == DB_PATH:
         try:
             _connection_cache.conn.execute("SELECT 1")
             return _connection_cache.conn
@@ -27,6 +29,7 @@ def _get_connection(retries=3):
             conn = sqlite3.connect(DB_PATH, timeout=15)
             _enable_secure_db_pragmas(conn)
             _connection_cache.conn = conn
+            _connection_cache.db_path = DB_PATH
             return conn
         except sqlite3.OperationalError as e:
             if attempt < retries - 1:
@@ -78,6 +81,9 @@ def validate_admin_password(password):
     return True, ""
 
 def init_db():
+    from database import migrations
+    migrations.run_migrations(DB_PATH)
+
     conn = _get_connection()
     cursor = conn.cursor()
     cursor.execute('''CREATE TABLE IF NOT EXISTS channel_deliveries (
@@ -153,7 +159,7 @@ def init_db():
         default_hash = _hash_password(secrets.token_urlsafe(32))
         cursor.execute("INSERT INTO admin_users (username, password_hash) VALUES (?, ?)",
                        ("admin", default_hash))
-        print("🔒 Dashboard admin initialized. Run reset_dashboard_login.py before login.")
+        print("[INFO] Dashboard admin initialized. Run reset_dashboard_login.py before login.")
 
     # Migrate older DBs that were created before priority column existed
     cursor.execute("PRAGMA table_info(categories)")
@@ -314,16 +320,36 @@ def get_admin_username():
 
 # --- CATEGORIES FUNCTIONS ---
 def add_category(name, keywords, min_discount, priority='MEDIUM', post_format='default'):
-    priority = normalize_priority(priority)
-    post_format = (post_format or 'default').strip().lower()
+    from database import category_repository
+    priority_norm = normalize_priority(priority)
+    weight = 80 if priority_norm == 'HIGH' else (20 if priority_norm == 'LOW' else 40)
+    q_weight = 4 if priority_norm == 'HIGH' else (1 if priority_norm == 'LOW' else 2)
+    fmt = (post_format or 'default').strip().lower()
+    pf_mode = 'explicit' if fmt in ('hot_deal', 'mega_loot') else 'default'
+    raw_variants = [k.strip() for k in keywords.split(',') if k.strip()] if keywords else []
+
     conn = _get_connection()
     try:
-        cursor = conn.cursor()
-        cursor.execute(
-            "INSERT INTO categories (name, keywords, min_discount, priority, post_format) VALUES (?, ?, ?, ?, ?)",
-            (name, keywords, min_discount, priority, post_format),
+        cur = conn.cursor()
+        cat_id = category_repository.add_category(
+            name=name,
+            parent_id=None,
+            priority_weight=weight,
+            search_role='group',
+            search_text='',
+            aliases=[],
+            query_mode='exact',
+            min_discount=int(min_discount),
+            post_format=fmt,
+            post_format_mode=pf_mode,
+            quality_priority_weight=q_weight,
+            keywords=keywords,
+            variants=raw_variants,
+            conn=conn,
         )
+        cur.execute("UPDATE categories SET priority=? WHERE id=?", (priority_norm, cat_id))
         conn.commit()
+        return cat_id
     finally:
         conn.close()
 
@@ -344,34 +370,60 @@ def get_all_categories():
         conn.close()
 
 def update_category_priority(name, priority):
-    priority = normalize_priority(priority)
+    priority_norm = normalize_priority(priority)
+    weight = 80 if priority_norm == 'HIGH' else (20 if priority_norm == 'LOW' else 40)
+    q_weight = 4 if priority_norm == 'HIGH' else (1 if priority_norm == 'LOW' else 2)
     conn = _get_connection()
     try:
         cursor = conn.cursor()
-        cursor.execute("UPDATE categories SET priority=? WHERE name=?", (priority, name))
-        conn.commit()
+        cursor.execute("SELECT id FROM categories WHERE name=?", (name,))
+        row = cursor.fetchone()
+        if row:
+            from database import category_repository
+            category_repository.update_category(
+                cat_id=row[0],
+                priority_weight=weight,
+                quality_priority_weight=q_weight,
+                conn=conn,
+            )
+            cursor.execute("UPDATE categories SET priority=? WHERE id=?", (priority_norm, row[0]))
+            conn.commit()
     finally:
         conn.close()
 
 def delete_category(cat_id):
+    from database import category_repository
     conn = _get_connection()
     try:
-        cursor = conn.cursor()
-        cursor.execute("DELETE FROM categories WHERE id=?", (cat_id,))
+        category_repository.delete_category(cat_id, delete_subtree=True, conn=conn)
         conn.commit()
     finally:
         conn.close()
 
 def update_category(cat_id, name, keywords, min_discount, priority='MEDIUM', post_format='default'):
-    priority = normalize_priority(priority)
-    post_format = (post_format or 'default').strip().lower()
+    from database import category_repository
+    priority_norm = normalize_priority(priority)
+    weight = 80 if priority_norm == 'HIGH' else (20 if priority_norm == 'LOW' else 40)
+    q_weight = 4 if priority_norm == 'HIGH' else (1 if priority_norm == 'LOW' else 2)
+    fmt = (post_format or 'default').strip().lower()
+    pf_mode = 'explicit' if fmt in ('hot_deal', 'mega_loot') else 'default'
+    raw_variants = [k.strip() for k in keywords.split(',') if k.strip()] if keywords else []
+
     conn = _get_connection()
     try:
-        cursor = conn.cursor()
-        cursor.execute(
-            "UPDATE categories SET name=?, keywords=?, min_discount=?, priority=?, post_format=? WHERE id=?",
-            (name, keywords, min_discount, priority, post_format, cat_id),
+        cur = conn.cursor()
+        category_repository.update_category(
+            cat_id=cat_id,
+            name=name,
+            priority_weight=weight,
+            min_discount=int(min_discount),
+            post_format=fmt,
+            post_format_mode=pf_mode,
+            quality_priority_weight=q_weight,
+            keywords=keywords,
+            conn=conn,
         )
+        cur.execute("UPDATE categories SET priority=? WHERE id=?", (priority_norm, cat_id))
         conn.commit()
     finally:
         conn.close()
@@ -500,15 +552,27 @@ def is_link_already_sent(original_link):
     conn = _get_connection()
     try:
         cursor = conn.cursor()
+        from database.outbox import extract_product_key
+        pkey = extract_product_key(original_link)
+
+        # 1. Check permanent delivery receipts using canonical product_key
+        cursor.execute('SELECT channel_id FROM delivery_receipts WHERE product_key=?', (pkey,))
+        delivered = {str(row[0]) for row in cursor.fetchall()}
+
+        # 2. Also check channel_deliveries by original_link for legacy compatibility
         cursor.execute('SELECT channel_id FROM channel_deliveries WHERE original_link=?', (original_link,))
-        delivered = {row[0] for row in cursor.fetchall()}
+        delivered.update(str(row[0]) for row in cursor.fetchall())
+
         if delivered:
             cursor.execute('SELECT channel_id FROM channels')
-            channels = {row[0] for row in cursor.fetchall()}
+            channels = {str(row[0]) for row in cursor.fetchall()}
             return bool(channels) and channels.issubset(delivered)
+
         cursor.execute("SELECT id FROM sent_deals WHERE original_link=?", (original_link,))
-        result = cursor.fetchone()
-        return result is not None
+        return cursor.fetchone() is not None
+    except Exception:
+        # Missing or unreadable duplicate state must hold publication rather than assume 'not delivered'
+        return True
     finally:
         conn.close()
 
@@ -531,8 +595,22 @@ def save_deal(title, original_link, affiliate_link, category="General", product_
 def delivered_channels(original_link):
     conn = _get_connection()
     try:
-        return {row[0] for row in conn.execute(
-            'SELECT channel_id FROM channel_deliveries WHERE original_link=?', (original_link,))}
+        from database.outbox import extract_product_key
+        pkey = extract_product_key(original_link)
+        delivered = set()
+        try:
+            for row in conn.execute('SELECT channel_id FROM delivery_receipts WHERE product_key=?', (pkey,)):
+                delivered.add(str(row[0]))
+        except sqlite3.OperationalError:
+            pass
+
+        try:
+            for row in conn.execute('SELECT channel_id FROM channel_deliveries WHERE original_link=?', (original_link,)):
+                delivered.add(str(row[0]))
+        except sqlite3.OperationalError:
+            pass
+
+        return delivered
     finally:
         conn.close()
 
@@ -553,7 +631,20 @@ def get_setting(key, default_value=None):
         cursor = conn.cursor()
         cursor.execute("SELECT value FROM settings WHERE key=?", (key,))
         result = cursor.fetchone()
-        return result[0] if result else default_value
+        if result:
+            return result[0]
+        # Backwards compatibility migration fallback for rating count
+        if key == 'MIN_RATING_COUNT':
+            cursor.execute("SELECT value FROM settings WHERE key='MIN_BUYERS_COUNT'")
+            r = cursor.fetchone()
+            if r:
+                return r[0]
+        elif key == 'ALLOW_MISSING_RATINGS':
+            cursor.execute("SELECT value FROM settings WHERE key='ALLOW_MISSING_BUYERS'")
+            r = cursor.fetchone()
+            if r:
+                return r[0]
+        return default_value
     finally:
         conn.close()
 
@@ -564,6 +655,34 @@ def update_setting(key, value):
         cursor.execute("REPLACE INTO settings (key, value) VALUES (?, ?)", (key, str(value)))
         conn.commit()
         return True
+    finally:
+        conn.close()
+
+
+def set_runtime_state(key, value, *, now=None):
+    """Store runtime state progress, deadlines, or heartbeats in runtime_state table."""
+    if now is None:
+        now = time.time()
+    conn = _get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "REPLACE INTO runtime_state (key, value, updated_at) VALUES (?, ?, ?)",
+            (str(key), str(value), float(now)),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def get_runtime_state(key, default=None):
+    """Retrieve runtime state progress or deadline."""
+    conn = _get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT value FROM runtime_state WHERE key=?", (str(key),))
+        row = cur.fetchone()
+        return row[0] if row else default
     finally:
         conn.close()
 

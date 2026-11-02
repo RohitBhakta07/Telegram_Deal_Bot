@@ -27,7 +27,18 @@ def get_affiliate_link(original_url):
     except Exception as exc:
         logger.warning('Affiliate conversion failed (%s)', type(exc).__name__)
 
-    # Adding query parameters to a short URL does not establish attribution.
+    # Unvalidated affiliate query-parameter fallback is OFF by default.
+    # ExtraPe returning a syntactically valid URL is link conversion, not guaranteed attribution.
+    from database import db_manager
+    try:
+        fallback_enabled = db_manager.get_setting('AFFILIATE_PARAM_FALLBACK', 'OFF') == 'ON'
+    except Exception:
+        fallback_enabled = False
+
+    if not fallback_enabled:
+        logger.warning('Affiliate userbot conversion unavailable; query parameter fallback is disabled (OFF).')
+        return None
+
     affid = config._load_secret('EXTRAPE_AFFID')
     if not affid or host in ('fkrt.it', 'fkrt.co'):
         logger.warning('No usable affiliate link; post held back.')

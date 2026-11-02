@@ -14,6 +14,8 @@
 **/*.session-*
 **/extrape_session/
 **/sessions/
+**/backups/
+**/*.enc
 **/cookies.json
 **/*.log
 **/*.log.*
@@ -44,3 +46,6 @@
 **/*.egg-info
 **/.vscode
 **/.idea
+
+**/node_modules
+/tools/dashboard

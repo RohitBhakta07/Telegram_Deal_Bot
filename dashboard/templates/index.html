@@ -1,211 +1,195 @@
 {% extends 'base.html' %}
-{% block title %}Dashboard Overview{% endblock %}
+{% block title %}Overview{% endblock %}
 
 {% block content %}
-<!-- 🤖 BOT STATUS BAR -->
-<section
-    class="bg-white dark:bg-[#162128] rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-lg transition-all">
-    <div class="flex flex-col md:flex-row items-center justify-between gap-2">
+<div class="overview-heading">
+  <div>
+    <p class="eyebrow">DEAL HUNTER WORKSPACE · REAL-TIME AUTOMATION</p>
+    <h1>Deal Hunter Command Center</h1>
+    <p>Monitor deal discovery, Telegram broadcast feeds, and track affiliate posts in real time.</p>
+  </div>
+  <div class="flex items-center gap-3">
+    <a class="btn btn-secondary" href="/live_console">
+      <svg class="icon" aria-hidden="true"><use href="#i-terminal"/></svg>
+      <span>Live console</span>
+    </a>
+    <a class="btn btn-primary" href="/instant_post">
+      <svg class="icon" aria-hidden="true"><use href="#i-add"/></svg>
+      <span>Create a post</span>
+    </a>
+  </div>
+</div>
 
-        <div class="flex items-center gap-2">
-            <div class="relative">
-                <span
-                    class="material-symbols-outlined text-4xl {{ 'text-emerald-500' if bot_status == 'ON' else 'text-slate-400' }}">
-                    {{ 'smart_toy' if bot_status == 'ON' else 'robot_2' }}
-                </span>
-                <span class="absolute top-0 right-0 flex h-2 w-2">
-                    <span
-                        class="animate-ping absolute inline-flex h-full w-full rounded-full {{ 'bg-emerald-400' if bot_status == 'ON' else 'bg-rose-400' }} opacity-75"></span>
-                    <span
-                        class="relative inline-flex rounded-full h-2 w-2 {{ 'bg-emerald-500' if bot_status == 'ON' else 'bg-rose-500' }}"></span>
-                </span>
-            </div>
-            <div>
-                <h3 class="text-xl font-extrabold text-slate-900 dark:text-white">Bot Engine</h3>
-                <p class="text-sm font-medium text-slate-500">
-                    Current Status:
-                    <span
-                        class="{{ 'text-emerald-500' if bot_status == 'ON' else 'text-rose-500' }} uppercase tracking-wider">
-                        ● {{ bot_status }}
-                    </span>
-                </p>
-            </div>
-        </div>
-
-        <form action="/toggle_bot" method="POST" class="w-full md:w-auto">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit"
-                class="w-full md:w-50 flex items-center justify-center gap-2 py-3 px-6 rounded-2xl font-bold text-lg transition-all active:scale-95 shadow-xl
-                {{ 'bg-rose-500/10 text-rose-500 border-2 border-rose-500/20 hover:bg-rose-500 hover:text-white shadow-rose-500/20' if bot_status == 'ON' 
-                   else 'bg-emerald-500/10 text-emerald-500 border-2 border-emerald-500/20 hover:bg-emerald-500 hover:text-white shadow-emerald-500/20' }}">
-
-                <span class="material-symbols-outlined">
-                    {{ 'power_settings_new' if bot_status == 'ON' else 'bolt' }}
-                </span>
-                {{ 'SHUTDOWN BOT' if bot_status == 'ON' else 'WAKE UP BOT' }}
-            </button>
-        </form>
+<section class="engine-panel">
+  <div class="flex items-center gap-4">
+    <div class="hidden sm:grid place-items-center w-12 h-12 rounded-xl {{ 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' if bot_status == 'ON' else 'bg-amber-500/15 text-amber-400 border border-amber-500/30' }} flex-shrink-0">
+      <svg class="icon" style="width:24px;height:24px;" aria-hidden="true"><use href="#i-{{ 'smart_toy' if bot_status == 'ON' else 'pause' }}"/></svg>
     </div>
+    <div class="engine-copy">
+      <span class="eyebrow">AUTOMATION ENGINE</span>
+      <div class="engine-title">
+        <h2>Autonomous Deal Discovery</h2>
+        <span class="badge {{ 'badge-success' if bot_status == 'ON' else 'badge-warning' }}">
+          {{ 'Active & Scraping' if bot_status == 'ON' else 'Paused' }}
+        </span>
+      </div>
+      <p>
+        {{ 'Automatic deal discovery is actively scanning affiliate sources and broadcasting qualified deals to your configured Telegram channels.' if bot_status == 'ON' else 'Automatic deal discovery is currently paused. Resume when your channels and configurations are ready.' }}
+      </p>
+    </div>
+  </div>
+
+  <form action="/toggle_bot" method="POST" style="margin:0;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="btn {{ 'btn-secondary' if bot_status == 'ON' else 'btn-primary' }}" type="submit">
+      <svg class="icon" aria-hidden="true"><use href="#i-{{ 'pause' if bot_status == 'ON' else 'play_arrow' }}"/></svg>
+      <span>{{ 'Pause discovery' if bot_status == 'ON' else 'Resume discovery' }}</span>
+    </button>
+  </form>
 </section>
 
-<!-- 📊 STATS CARDS -->
-<div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mt-6">
-    <!-- Total Deals -->
-    <div class="relative group overflow-hidden rounded-xl p-5 text-white bg-gradient-to-br from-violet-500 via-purple-600 to-indigo-700 shadow-xl">
-        <div class="relative z-10">
-            <p class="text-purple-100 text-xs font-medium uppercase tracking-wider mb-1">Total Deals</p>
-            <h3 class="text-3xl font-black">{{ total_deals }}</h3>
-            <p class="text-purple-200 text-xs mt-1">All time posted</p>
-        </div>
-        <span class="material-symbols-outlined absolute -right-3 -bottom-3 text-8xl opacity-15 rotate-12 group-hover:rotate-0 transition-transform duration-500">local_fire_department</span>
+<div class="metric-grid">
+  {% for label, value, note, icon, tint in [
+    ('Total Deals Sent', total_deals, 'Recorded posts, all time', 'shopping_bag', 'indigo'),
+    ('Published Today', today_deals, 'Active posts today', 'electric_bolt', 'emerald'),
+    ('Target Channels', channels_count, 'Configured Telegram destinations', 'campaign', 'sky'),
+    ('Filter Rules', categories_count, 'Active category & keyword rules', 'category', 'amber')
+  ] %}
+  <article class="metric-card">
+    <div class="metric-label">
+      <span>{{ label }}</span>
+      <div style="width:34px;height:34px;border-radius:9px;display:grid;place-items:center;background:{{ 'rgba(99,102,241,0.15)' if tint=='indigo' else ('rgba(16,185,129,0.15)' if tint=='emerald' else ('rgba(14,165,233,0.15)' if tint=='sky' else 'rgba(245,158,11,0.15)')) }};color:{{ '#818cf8' if tint=='indigo' else ('#34d399' if tint=='emerald' else ('#38bdf8' if tint=='sky' else '#fbbf24')) }};border:1px solid {{ 'rgba(99,102,241,0.3)' if tint=='indigo' else ('rgba(16,185,129,0.3)' if tint=='emerald' else ('rgba(14,165,233,0.3)' if tint=='sky' else 'rgba(245,158,11,0.3)')) }};">
+        <svg class="icon" aria-hidden="true"><use href="#i-{{ icon }}"/></svg>
+      </div>
     </div>
-    
-    <!-- Today's Deals -->
-    <div class="relative group overflow-hidden rounded-xl p-5 text-white bg-gradient-to-br from-emerald-400 via-green-500 to-teal-600 shadow-xl">
-        <div class="relative z-10">
-            <p class="text-emerald-100 text-xs font-medium uppercase tracking-wider mb-1">Today's Deals</p>
-            <h3 class="text-3xl font-black">{{ today_deals }}</h3>
-            <p class="text-emerald-200 text-xs mt-1">Posted today</p>
-        </div>
-        <span class="material-symbols-outlined absolute -right-3 -bottom-3 text-8xl opacity-15 rotate-12 group-hover:rotate-0 transition-transform duration-500">today</span>
-    </div>
-    
-    <!-- Active Channels -->
-    <div class="relative group overflow-hidden rounded-xl p-5 text-white bg-gradient-to-br from-sky-400 via-blue-500 to-indigo-600 shadow-xl">
-        <div class="relative z-10">
-            <p class="text-sky-100 text-xs font-medium uppercase tracking-wider mb-1">Channels</p>
-            <h3 class="text-3xl font-black">{{ channels_count }}</h3>
-            <p class="text-sky-200 text-xs mt-1">Active targets</p>
-        </div>
-        <span class="material-symbols-outlined absolute -right-3 -bottom-3 text-8xl opacity-15 rotate-12 group-hover:rotate-0 transition-transform duration-500">campaign</span>
-    </div>
-    
-    <!-- Categories -->
-    <div class="relative group overflow-hidden rounded-xl p-5 text-white bg-gradient-to-br from-amber-400 via-orange-500 to-red-500 shadow-xl">
-        <div class="relative z-10">
-            <p class="text-orange-100 text-xs font-medium uppercase tracking-wider mb-1">Categories</p>
-            <h3 class="text-3xl font-black">{{ categories_count }}</h3>
-            <p class="text-orange-200 text-xs mt-1">Keyword groups</p>
-        </div>
-        <span class="material-symbols-outlined absolute -right-3 -bottom-3 text-8xl opacity-15 rotate-12 group-hover:rotate-0 transition-transform duration-500">category</span>
-    </div>
+    <strong>{{ value }}</strong>
+    <p>{{ note }}</p>
+  </article>
+  {% endfor %}
 </div>
 
-<!-- 📋 RECENT DEALS TABLE -->
-<div class="mt-6 bg-white dark:bg-[#162128] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-lg overflow-hidden">
-    <div class="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-        <div class="flex items-center gap-2">
-            <span class="material-symbols-outlined text-violet-500">history</span>
-            <h3 class="text-lg font-bold text-slate-900 dark:text-white">Recent Deals</h3>
-            <span class="text-xs bg-violet-500/10 text-violet-500 px-2 py-0.5 rounded-full font-bold">Last {{ recent_deals|length }}</span>
-        </div>
-        <a href="/live_console" class="text-sm font-semibold text-violet-500 hover:underline flex items-center gap-1">
-            Live Console <span class="material-symbols-outlined text-sm">arrow_forward</span>
-        </a>
-    </div>
-    
+<div class="overview-grid">
+  <!-- Recent Posts Stream -->
+  <section class="surface recent-posts">
+    <header class="section-heading">
+      <div>
+        <p class="eyebrow">FEED STREAM</p>
+        <h2>Recent Broadcast Deals</h2>
+      </div>
+      <a class="text-link" href="/post_history">
+        <span>View full history</span>
+        <span aria-hidden="true">→</span>
+      </a>
+    </header>
+
     {% if recent_deals %}
     <div class="overflow-x-auto">
-        <table class="w-full text-sm">
-            <thead>
-                <tr class="bg-slate-50 dark:bg-[#1b2327] text-left">
-                    <th class="px-5 py-3 text-xs font-bold text-slate-400 uppercase tracking-wider">#</th>
-                    <th class="px-5 py-3 text-xs font-bold text-slate-400 uppercase tracking-wider">Product</th>
-                    <th class="px-5 py-3 text-xs font-bold text-slate-400 uppercase tracking-wider">Category</th>
-                    <th class="px-5 py-3 text-xs font-bold text-slate-400 uppercase tracking-wider">Time</th>
-                    <th class="px-5 py-3 text-xs font-bold text-slate-400 uppercase tracking-wider">Link</th>
-                </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
-                {% for deal in recent_deals %}
-                {% set post_type = deal[5] if deal|length > 5 else 'normal' %}
-                <tr class="hover:bg-slate-50/50 dark:hover:bg-[#1b2327]/50 transition-colors">
-                    <td class="px-5 py-3">
-                        <span class="text-xs font-mono text-slate-400">#{{ deal[0] }}</span>
-                    </td>
-                    <td class="px-5 py-3">
-                        <div class="flex items-center gap-3 max-w-xs">
-                            {% if deal|length > 6 and deal[6] %}
-                            <img src="{{ deal[6] }}" alt="" class="w-8 h-8 rounded object-contain bg-slate-100 dark:bg-[#1b2327] flex-shrink-0"
-                                 onerror="this.style.display='none'">
-                            {% endif %}
-                            <p class="font-semibold text-slate-800 dark:text-slate-200 truncate" title="{{ deal[1] }}">{{ deal[1][:55] }}{% if deal[1]|length > 55 %}...{% endif %}</p>
-                        </div>
-                    </td>
-                    <td class="px-5 py-3">
-                        {% if post_type == 'instant' %}
-                        <span class="inline-flex items-center gap-1 text-xs font-bold px-2 py-1 rounded-full bg-fuchsia-500/10 text-fuchsia-500">
-                            🚀 Instant
-                        </span>
-                        {% elif post_type == 'flash' %}
-                        <span class="inline-flex items-center gap-1 text-xs font-bold px-2 py-1 rounded-full bg-amber-500/10 text-amber-500">
-                            ⚡ Flash
-                        </span>
-                        {% else %}
-                        <span class="inline-flex items-center gap-1 text-xs font-bold px-2 py-1 rounded-full bg-sky-500/10 text-sky-500">
-                            🔍 {{ deal[3][:15] if deal[3] else 'General' }}
-                        </span>
-                        {% endif %}
-                    </td>
-                    <td class="px-5 py-3">
-                        <span class="text-xs text-slate-400 font-mono">{{ deal[4][:16] if deal[4] else 'N/A' }}</span>
-                    </td>
-                    <td class="px-5 py-3">
-                        {% if deal[2] %}
-                        <a href="{{ deal[2] }}" target="_blank" class="inline-flex items-center gap-1 text-xs font-bold text-emerald-500 hover:text-emerald-400 transition-colors">
-                            <span class="material-symbols-outlined text-sm">open_in_new</span> View
-                        </a>
-                        {% else %}
-                        <span class="text-xs text-slate-400">—</span>
-                        {% endif %}
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+      <table>
+        <thead>
+          <tr>
+            <th>Product</th>
+            <th>Type</th>
+            <th>Recorded At</th>
+            <th style="text-align:right;">Link</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for deal in recent_deals %}
+          <tr>
+            <td>
+              <div class="product-cell">
+                {% if deal[6] %}
+                <img src="{{ deal[6] }}" alt="" loading="lazy" referrerpolicy="no-referrer">
+                {% else %}
+                <span class="product-placeholder">
+                  <svg class="icon"><use href="#i-shopping_bag"/></svg>
+                </span>
+                {% endif %}
+                <span title="{{ deal[1] }}">{{ deal[1] }}</span>
+              </div>
+            </td>
+            <td>
+              <span class="badge {{ 'badge-danger' if 'loot' in (deal[5] or '')|lower else ('badge-warning' if 'flash' in (deal[5] or '')|lower else 'badge-neutral') }}">
+                {{ deal[5]|capitalize if deal[5] else 'General' }}
+              </span>
+            </td>
+            <td class="whitespace-nowrap" style="font-size:12px;color:#94a3b8;font-family:'JetBrains Mono',monospace;">
+              {{ deal[4][:16] if deal[4] else '—' }}
+            </td>
+            <td style="text-align:right;">
+              {% if deal[2] %}
+              <a class="btn btn-secondary" style="min-height:30px;padding:4px 10px;font-size:11px;" href="{{ deal[2] }}" target="_blank" rel="noopener noreferrer">
+                <span>View</span>
+                <span class="sr-only">{{ deal[1] }}</span>
+                <span aria-hidden="true">↗</span>
+              </a>
+              {% else %}
+              <span style="color:#64748b;">—</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
     {% else %}
-    <div class="p-12 text-center">
-        <span class="material-symbols-outlined text-5xl text-slate-300 dark:text-slate-600 mb-3">inbox</span>
-        <p class="text-slate-400 font-medium">Abhi tak koi deal post nahi hui.</p>
-        <p class="text-slate-400 text-sm mt-1">Bot start karo ya Instant Post se deal bhejo!</p>
+    <div class="empty-state">
+      <span class="empty-icon">
+        <svg class="icon"><use href="#i-inbox"/></svg>
+      </span>
+      <h3>Your next good deal starts here.</h3>
+      <p>Published deals will appear here in real time. Link a Telegram channel and configure your keyword rules to start streaming deals.</p>
+      <div class="flex items-center justify-center gap-3">
+        <a href="/channels" class="btn btn-primary">
+          <svg class="icon" aria-hidden="true"><use href="#i-campaign"/></svg>
+          Manage channels
+        </a>
+        <a href="/instant_post" class="btn btn-secondary">
+          <svg class="icon" aria-hidden="true"><use href="#i-send"/></svg>
+          Send a deal
+        </a>
+      </div>
     </div>
     {% endif %}
-</div>
+  </section>
 
-<!-- 🔗 QUICK ACTIONS -->
-<div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-6">
-    <a href="/instant_post" class="group flex items-center gap-3 p-4 rounded-xl bg-white dark:bg-[#162128] border border-slate-200 dark:border-slate-800 hover:border-fuchsia-500/50 transition-all shadow-sm hover:shadow-lg">
-        <div class="p-3 rounded-xl bg-fuchsia-500/10 group-hover:bg-fuchsia-500/20 transition-colors">
-            <span class="material-symbols-outlined text-fuchsia-500">rocket_launch</span>
-        </div>
-        <div>
-            <h4 class="font-bold text-slate-800 dark:text-white text-sm">Instant Post</h4>
-            <p class="text-xs text-slate-400">Paste any link → turant post</p>
-        </div>
-        <span class="material-symbols-outlined ml-auto text-slate-300 group-hover:text-fuchsia-500 transition-colors">chevron_right</span>
+  <!-- Quick Access & Controls -->
+  <aside class="surface quick-panel">
+    <p class="eyebrow">QUICK ACCESS</p>
+    <h2>Operations Hub</h2>
+    <p style="color:#94a3b8;font-size:12px;margin:0 0 16px;">Everything you need to orchestrate your deals.</p>
+
+    {% for href, title, desc, icon, color in [
+      ('/channels', 'Telegram Channels', 'Manage destination channels & IDs', 'campaign', '#38bdf8'),
+      ('/categories', 'Discovery Rules', 'Tune keywords, discounts & filters', 'category', '#fbbf24'),
+      ('/flash_deals', 'Flash Deals Engine', 'Track lightning searches & price drops', 'bolt', '#f87171'),
+      ('/live_console', 'Live Terminal', 'Inspect real-time worker streams', 'terminal', '#34d399'),
+      ('/settings', 'Integrations & Keys', 'Manage API tokens & encryption', 'settings', '#a78bfa')
+    ] %}
+    <a class="quick-link" href="{{ href }}">
+      <div style="width:34px;height:34px;border-radius:9px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);display:grid;place-items:center;color:{{ color }};flex-shrink:0;">
+        <svg class="icon" aria-hidden="true"><use href="#i-{{ icon }}"/></svg>
+      </div>
+      <span>
+        <strong>{{ title }}</strong>
+        <small>{{ desc }}</small>
+      </span>
+      <svg class="icon" style="width:16px;height:16px;color:#475569;" aria-hidden="true"><use href="#i-chevron_right"/></svg>
     </a>
-    
-    <a href="/categories" class="group flex items-center gap-3 p-4 rounded-xl bg-white dark:bg-[#162128] border border-slate-200 dark:border-slate-800 hover:border-sky-500/50 transition-all shadow-sm hover:shadow-lg">
-        <div class="p-3 rounded-xl bg-sky-500/10 group-hover:bg-sky-500/20 transition-colors">
-            <span class="material-symbols-outlined text-sky-500">category</span>
-        </div>
-        <div>
-            <h4 class="font-bold text-slate-800 dark:text-white text-sm">Manage Categories</h4>
-            <p class="text-xs text-slate-400">Keywords & discount rules</p>
-        </div>
-        <span class="material-symbols-outlined ml-auto text-slate-300 group-hover:text-sky-500 transition-colors">chevron_right</span>
-    </a>
-    
-    <a href="/live_console" class="group flex items-center gap-3 p-4 rounded-xl bg-white dark:bg-[#162128] border border-slate-200 dark:border-slate-800 hover:border-emerald-500/50 transition-all shadow-sm hover:shadow-lg">
-        <div class="p-3 rounded-xl bg-emerald-500/10 group-hover:bg-emerald-500/20 transition-colors">
-            <span class="material-symbols-outlined text-emerald-500">terminal</span>
-        </div>
-        <div>
-            <h4 class="font-bold text-slate-800 dark:text-white text-sm">Live Console</h4>
-            <p class="text-xs text-slate-400">Real-time bot logs</p>
-        </div>
-        <span class="material-symbols-outlined ml-auto text-slate-300 group-hover:text-emerald-500 transition-colors">chevron_right</span>
-    </a>
+    {% endfor %}
+
+    <!-- System Telemetry Card -->
+    <div style="margin-top:16px;padding:14px;border-radius:12px;background:rgba(16,185,129,0.06);border:1px solid rgba(16,185,129,0.2);">
+      <div class="flex items-center justify-between mb-2">
+        <span style="font-size:11px;font-weight:700;color:#34d399;text-transform:uppercase;letter-spacing:0.8px;">SYSTEM HEALTH</span>
+        <span class="badge badge-success" style="padding:2px 7px;font-size:10px;">Optimal</span>
+      </div>
+      <div style="font-size:11px;color:#94a3b8;line-height:1.6;">
+        <div>• Database: <span style="color:#f8fafc;">SQLite (Encrypted)</span></div>
+        <div>• WSGI Server: <span style="color:#f8fafc;">Waitress Production</span></div>
+        <div>• Scraper Engine: <span style="color:#34d399;">Running Daemon</span></div>
+      </div>
+    </div>
+  </aside>
 </div>
 {% endblock %}

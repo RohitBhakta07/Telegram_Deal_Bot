@@ -1,0 +1,6 @@
+{
+  "name": "deal-hunter-dashboard-styles",
+  "private": true,
+  "scripts": {"build": "tailwindcss -c tailwind.config.cjs -i ../../dashboard/static/css/source.css -o ../../dashboard/static/css/dashboard.css --minify"},
+  "devDependencies": {"tailwindcss": "3.4.17"}
+}

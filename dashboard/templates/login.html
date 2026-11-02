@@ -1,127 +1,79 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Login - Deal Hunter Bot</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap"
-        rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL@24,400,0"
-        rel="stylesheet">
-    <style>
-        body {
-            font-family: 'Inter', sans-serif;
-        }
-
-        .login-bg {
-            background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #0f172a 100%);
-            min-height: 100vh;
-        }
-
-        .glass-card {
-            background: rgba(30, 41, 59, 0.7);
-            backdrop-filter: blur(20px);
-            border: 1px solid rgba(148, 163, 184, 0.1);
-        }
-
-        .glow-btn {
-            background: linear-gradient(135deg, #8b5cf6, #6366f1);
-            box-shadow: 0 0 30px rgba(139, 92, 246, 0.3);
-            transition: all 0.3s ease;
-        }
-
-        .glow-btn:hover {
-            box-shadow: 0 0 40px rgba(139, 92, 246, 0.5);
-            transform: translateY(-1px);
-        }
-
-        .input-field {
-            background: rgba(15, 23, 42, 0.6);
-            border: 1px solid rgba(148, 163, 184, 0.15);
-            transition: all 0.3s ease;
-        }
-
-        .input-field:focus {
-            border-color: #8b5cf6;
-            box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.15);
-            outline: none;
-        }
-    </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · Deal Hunter</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
 </head>
-
-<body class="login-bg flex items-center justify-center p-4">
-
-    <div class="w-full max-w-md">
-        <!-- Logo & Title -->
-        <div class="text-center mb-8">
-            <div
-                class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-violet-500 to-indigo-600 shadow-xl mb-4">
-                <span class="material-symbols-outlined text-white text-3xl">smart_toy</span>
-            </div>
-            <h1 class="text-2xl font-black text-white">Deal Hunter Bot</h1>
-            <p class="text-slate-400 text-sm mt-1">Admin Panel Login</p>
-        </div>
-
-        <!-- Login Card -->
-        <div class="glass-card rounded-2xl p-8">
-            {% if error %}
-            <div
-                class="mb-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-sm font-medium flex items-center gap-2">
-                <span class="material-symbols-outlined text-lg">error</span>
-                {{ error }}
-            </div>
-            {% endif %}
-
-            {% if success %}
-            <div
-                class="mb-4 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-sm font-medium flex items-center gap-2">
-                <span class="material-symbols-outlined text-lg">check_circle</span>
-                {{ success }}
-            </div>
-            {% endif %}
-
-            <form method="POST" action="/login">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <div class="mb-5">
-                    <label class="block text-sm font-semibold text-slate-300 mb-2">Username</label>
-                    <div class="relative">
-                        <span
-                            class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-500">person</span>
-                        <input type="text" name="username" required autocomplete="username"
-                            class="input-field w-full pl-10 pr-4 py-3 rounded-xl text-white placeholder-slate-500"
-                            placeholder="Enter username">
-                    </div>
-                </div>
-
-                <div class="mb-6">
-                    <label class="block text-sm font-semibold text-slate-300 mb-2">Password</label>
-                    <div class="relative">
-                        <span
-                            class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-500">lock</span>
-                        <input type="password" name="password" required autocomplete="current-password"
-                            class="input-field w-full pl-10 pr-4 py-3 rounded-xl text-white placeholder-slate-500"
-                            placeholder="Enter password">
-                    </div>
-                </div>
-
-                <button type="submit"
-                    class="glow-btn w-full py-3 rounded-xl text-white font-bold text-lg flex items-center justify-center gap-2">
-                    <span class="material-symbols-outlined">login</span>
-                    Login
-                </button>
-            </form>
-
-            <div class="mt-6 pt-4 border-t border-slate-700/50 text-center">
-                <p class="text-slate-500 text-xs">
-                    🔒 forget your password ?.
-                </p>
-            </div>
-        </div>
-
-        <p class="text-center text-slate-600 text-xs mt-6">🔒 Secured with encryption</p>
+<body class="login-page">
+{% include '_icons.html' %}
+<section class="login-story">
+  <a class="brand" href="/login">
+    <div class="brand-mark">
+      <svg class="icon" aria-hidden="true" style="width:22px;height:22px;"><use href="#i-smart_toy"/></svg>
     </div>
-</body>
+    <div>
+      <div class="brand-title">
+        <span>Deal Hunter</span>
+        <span class="brand-badge">PRO</span>
+      </div>
+      <small>AUTOMATION WORKSPACE</small>
+    </div>
+  </a>
 
+  <div>
+    <p class="eyebrow">AUTONOMOUS TELEGRAM COMMERCE</p>
+    <h1>Your channels.<br>High-converting deals.<br>Total control.</h1>
+    <p>One unified command center to orchestrate real-time scraping, curate affiliate links, and automate broadcasts.</p>
+  </div>
+
+  <footer>Deal Hunter Engine v2.4 Pro · Secured with AES Encryption</footer>
+</section>
+
+<main class="login-form-side">
+  <div class="login-card">
+    <span class="eyebrow">WELCOME BACK</span>
+    <h2>Sign in to Workspace</h2>
+    <p>Enter your administrator credentials to access your control center.</p>
+
+    {% if error %}
+    <div role="alert" class="mb-5 p-3 rounded-lg badge-danger" style="display:flex;align-items:center;gap:8px;">
+      <svg class="icon" aria-hidden="true"><use href="#i-error"/></svg>
+      <span>{{ error }}</span>
+    </div>
+    {% endif %}
+
+    {% if success %}
+    <div role="status" class="mb-5 p-3 rounded-lg badge-success" style="display:flex;align-items:center;gap:8px;">
+      <svg class="icon" aria-hidden="true"><use href="#i-check_circle"/></svg>
+      <span>{{ success }}</span>
+    </div>
+    {% endif %}
+
+    <form method="POST" action="/login">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div style="margin-bottom:18px;">
+        <label for="username" style="display:block;margin-bottom:8px;">Administrator Username</label>
+        <input type="text" id="username" name="username" required autocomplete="username" placeholder="Enter username">
+      </div>
+      <div style="margin-bottom:24px;">
+        <label for="password" style="display:block;margin-bottom:8px;">Password</label>
+        <input type="password" id="password" name="password" required autocomplete="current-password" placeholder="Enter password">
+      </div>
+      <button type="submit" class="btn btn-primary" style="width:100%;min-height:46px;font-size:14px;">
+        <span>Sign in to Dashboard</span>
+        <span aria-hidden="true">→</span>
+      </button>
+    </form>
+
+    <div class="login-note">
+      🔒 Access is restricted to authorized bot administrators.
+    </div>
+  </div>
+</main>
+</body>
 </html>

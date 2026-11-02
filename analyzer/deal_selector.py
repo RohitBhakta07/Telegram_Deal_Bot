@@ -196,8 +196,10 @@ def pick_best_deal(
     category_priority_weight=2,
     skip_link_fn=None,
     min_score=55,
-    min_buyers_count=1000,
-    allow_missing_buyers=False,
+    min_buyers_count=None,
+    allow_missing_buyers=None,
+    min_rating_count=1000,
+    allow_missing_ratings=False,
 ):
     """
     Filter, rank, compare, return best deal + score metadata.
@@ -206,9 +208,9 @@ def pick_best_deal(
     if not deals:
         return None
 
-    pool = []
-    if not deals:
-        return None
+    # Harmonize rating_count vs legacy buyers_count parameters
+    effective_min_ratings = min_buyers_count if min_buyers_count is not None else min_rating_count
+    effective_allow_missing = allow_missing_buyers if allow_missing_buyers is not None else allow_missing_ratings
 
     pool = []
     for deal in deals:
@@ -227,20 +229,23 @@ def pick_best_deal(
     if not ranked:
         return None
 
-    # Plan A: Try to find a deal with enough buyers
+    # Plan A: Try to find a deal with enough ratings
     for best in ranked:
         deal = best["deal"]
-        buyers_count = deal.get("buyers_count")
-        # Plan B: If buyers_count missing, allow or skip based on config
-        if buyers_count is None:
-            if allow_missing_buyers:
-                buyers_count = 0  # treat as 0, but allow
+        count = deal.get("rating_count")
+        if count is None:
+            count = deal.get("buyers_count")
+
+        if count is None:
+            if effective_allow_missing:
+                count = 0  # treat as 0, but allow
             else:
-                print(f"  [Skip] {deal.get('title', '')[:35]}... - buyers_count missing")
+                print(f"  [Skip] {deal.get('title', '')[:35]}... - rating_count missing")
                 continue
-        elif buyers_count < min_buyers_count:
-            print(f"  [Skip] {deal.get('title', '')[:35]}... - buyers_count {buyers_count} < min {min_buyers_count}")
+        elif count < effective_min_ratings:
+            print(f"  [Skip] {deal.get('title', '')[:35]}... - rating_count {count} < min {effective_min_ratings}")
             continue
+
         if best["score"]["total"] < min_score:
             print(
                 f"  [Warn] Best score {best['score']['total']} below minimum {min_score} - "
@@ -252,7 +257,7 @@ def pick_best_deal(
             "score": best["score"],
         }
 
-    print(f"  [Deal Hunter] No deals passed buyers_count threshold ({min_buyers_count}).")
+    print(f"  [Deal Hunter] No deals passed rating_count threshold ({effective_min_ratings}).")
     return None
 def format_picker_line(score_result):
     """Short line for Telegram — why we picked this deal."""

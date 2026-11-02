@@ -277,16 +277,21 @@ docker build -t deal-hunter-bot .
 Run it with a local environment file and persistent data mounts:
 
 ```bash
-docker run --name deal-hunter-bot \
-  -p 127.0.0.1:8000:8000 \
-  -v "$(pwd)/database:/app/database" \
-  -v "$HOME/.config/deal-hunter-bot:/run/deal-hunter" \
-  deal-hunter-bot
+```bash
+# Production deployment with Docker Compose & Caddy HTTPS
+cd deploy
+docker compose build app
+docker compose up -d
 ```
 
-Create private configuration with `scripts/secure_local_secrets.py` first. On PowerShell, use an absolute repository database path and `${env:LOCALAPPDATA}/DealHunterBot` as the private-config mount source. The private mount contains `.env` and `sessions/extrape.session`; mounting the source `userbot` directory does not supply that session. Protect both data mounts.
+For complete cloud deployment instructions on Oracle Always Free VM (Ubuntu 24.04 ARM64) with Caddy automatic HTTPS and DuckDNS, see [deploy/oracle-setup.md](deploy/oracle-setup.md) and [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
-The container exposes port `8000`; the example publishes it only on localhost. `/health` reports database connectivity and returns HTTP 503 on database failure; it does not prove worker progress or external delivery. Local runs also bind to `127.0.0.1` by default. Set `DASHBOARD_HOST` explicitly only when remote access is intended.
+The app service runs Waitress WSGI inside an internal network with loopback port mapping `127.0.0.1:8000:8000` (for watchdog health probes). Public internet traffic enters solely through Caddy on ports 80 and 443 with automatic TLS.
+
+### Health Endpoints
+- `/health/live`: Liveness probe for host watchdog (HTTP 200 when responsive, 503 when progress is stale >120s).
+- `/health/ready`: Readiness probe for traffic routing (HTTP 200 when ready or operator-paused, 503 on database or provider failure).
+- `/health/diagnostics`: Authenticated telemetry endpoint for dashboard metrics.
 
 ## Tests
 

@@ -1,0 +1,64 @@
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: deal-hunter-bot:latest
+    container_name: deal-hunter-app
+    user: "10001:10001"
+    restart: unless-stopped
+    environment:
+      - APP_ENV=production
+      - TZ=Asia/Kolkata
+      - PYTHONUTF8=1
+      - PYTHONUNBUFFERED=1
+      - DEAL_HUNTER_DATA_DIR=/var/lib/deal-hunter
+      - DEAL_HUNTER_ENV_FILE=/run/secrets/deal_hunter_env
+      - DASHBOARD_HOST=0.0.0.0
+      - DASHBOARD_PORT=8000
+    volumes:
+      - deal_hunter_data:/var/lib/deal-hunter
+      - /etc/deal-hunter/production.env:/run/secrets/deal_hunter_env:ro
+    ports:
+      # Loopback ONLY — required for host watchdog probe. Never expose to 0.0.0.0!
+      - "127.0.0.1:8000:8000"
+    networks:
+      - internal_net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 45s
+
+  caddy:
+    image: caddy:2.8-alpine
+    container_name: deal-hunter-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - DOMAIN=${DOMAIN:-dealhunter.duckdns.org}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - internal_net
+    depends_on:
+      app:
+        condition: service_healthy
+
+volumes:
+  deal_hunter_data:
+    name: deal_hunter_data
+  caddy_data:
+    name: deal_hunter_caddy_data
+  caddy_config:
+    name: deal_hunter_caddy_config
+
+networks:
+  internal_net:
+    name: deal_hunter_network
+    driver: bridge

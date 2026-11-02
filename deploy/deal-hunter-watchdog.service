@@ -1,0 +1,11 @@
+[Unit]
+Description=Deal Hunter Bot Liveness Watchdog Probe
+After=network.target docker.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/deal-hunter-bot
+ExecStart=/usr/bin/python3 scripts/watchdog.py --check-once --url http://127.0.0.1:8000/health/live
+StandardOutput=journal
+StandardError=journal

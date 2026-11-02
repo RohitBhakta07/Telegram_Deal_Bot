@@ -25,13 +25,29 @@ class SecretConfigurationError(RuntimeError):
 def _raw_encryption_key():
     from runtime_env import master_secret
 
-    value = master_secret("ENCRYPTION_KEY")
-    if len(value) < 32 or value == 'generate_at_least_32_random_characters':
+    from runtime_env import private_data_dir
+    if (private_data_dir() / "credential-reset.pending").exists():
+        raise SecretConfigurationError("Credential reset was interrupted. Stop the bot and finish recovery with scripts/credential_setup.py.")
+    try:
+        value = master_secret("ENCRYPTION_KEY")
+    except (RuntimeError, OSError, UnicodeError) as exc:
+        raise SecretConfigurationError("Encryption secret source is unreadable. Restore the configured file or secret mount.") from exc
+    from credential_recovery import valid_key
+    if not valid_key(value):
         raise SecretConfigurationError(
-            "ENCRYPTION_KEY is missing or shorter than 32 characters. "
-            "Run: python scripts/secure_local_secrets.py"
+            "ENCRYPTION_KEY is missing, weak, or a placeholder. "
+            "Run: python scripts/credential_setup.py status. Restore the original key for existing data; do not generate a replacement."
         )
     return value
+
+
+def has_master_key() -> bool:
+    """Return True if a valid ENCRYPTION_KEY is available."""
+    try:
+        _raw_encryption_key()
+        return True
+    except Exception:
+        return False
 
 
 def _cipher():
@@ -76,17 +92,15 @@ def set_secret(key, value):
         raise ValueError(f"Unsupported sensitive setting: {key}")
     from database import db_manager
 
+    from credential_recovery import require_usable_key
+    require_usable_key()
     db_manager.update_setting(key, encrypt_secret(value))
 
 
 def get_secret(key, default=""):
-    """Read env override or decrypt DB value, migrating legacy/plaintext values."""
+    """Decrypt DB value, falling back to legacy environment only if DB is unconfigured."""
     if key not in SENSITIVE_SETTING_KEYS:
         raise ValueError(f"Unsupported sensitive setting: {key}")
-
-    env_value = os.environ.get(key)
-    if env_value:
-        return env_value
 
     from database import db_manager
 
@@ -95,30 +109,39 @@ def get_secret(key, default=""):
     except sqlite3.OperationalError as exc:
         # config is imported before init_db on the first application start.
         if str(exc) == 'no such table: settings':
-            return default
+            return default if os.environ.get('CREDENTIAL_STORAGE') == 'db' else os.environ.get(key, default)
         raise
-    if not stored:
-        return default
-    if stored.startswith(ENCRYPTED_PREFIX):
-        return decrypt_secret(stored)
 
-    # A configured master key authorizes a one-time migration of old values.
-    if stored.startswith("gAAAA"):
-        plaintext = decrypt_secret(stored)
-    else:
-        _raw_encryption_key()  # Fail closed instead of consuming DB plaintext.
-        plaintext = stored
-    set_secret(key, plaintext)
-    return plaintext
+    if stored:
+        if stored.startswith(ENCRYPTED_PREFIX):
+            return decrypt_secret(stored)
+
+        # A configured master key authorizes a one-time migration of old values.
+        if stored.startswith("gAAAA"):
+            plaintext = decrypt_secret(stored)
+        else:
+            _raw_encryption_key()  # Fail closed instead of consuming DB plaintext.
+            plaintext = stored
+        set_secret(key, plaintext)
+        return plaintext
+
+    env_value = None if os.environ.get('CREDENTIAL_STORAGE') == 'db' else os.environ.get(key)
+    if env_value:
+        return env_value
+
+    return default
 
 
 def secret_is_configured(key):
     """Return configuration status without returning the credential itself."""
-    if os.environ.get(key):
-        return True
     from database import db_manager
 
-    return bool(db_manager.get_setting(key, ""))
+    try:
+        if db_manager.get_setting(key, ""):
+            return True
+    except sqlite3.OperationalError:
+        pass
+    return os.environ.get('CREDENTIAL_STORAGE') != 'db' and bool(os.environ.get(key))
 
 
 def migrate_plaintext_settings():

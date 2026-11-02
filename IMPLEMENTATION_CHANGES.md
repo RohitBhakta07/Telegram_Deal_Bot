@@ -1,10 +1,125 @@
 # Deal Hunter Bot — Implementation Changes
 
-Last updated: 23 September 2026
+Last updated: 03 October 2026 (Asia/Kolkata)
 
 This document records the implemented fixes and the current production flow. It is intended to be kept in Git with the source code. Generated screenshots, media frames, local databases, sessions, logs, and secrets are excluded through `.gitignore`.
 
-## 23 September 2026 audit and fixes
+## 03 October 2026: Scraped deals not posting
+
+The owner's console log showed qualifying deals followed by missing ExtraPe
+API_ID/API_HASH and `ValueError`. Reproduced the exact failure: the ordinary
+`AFFILIATE_PARAM_FALLBACK` setting was sent to the sensitive-key-only loader when
+absent from a fresh database. It now defaults OFF through the settings store;
+unavailable conversion holds the post without that exception.
+
+Instant Post now reserves capacity before enqueueing, preventing busy requests
+from creating orphan jobs. Pre-publication exceptions and thread-start failures
+become explicit failures; exceptions after publication begins are held as unknown.
+This does not repair older pending jobs or complete the durable worker integration.
+Provider credentials/session still need owner setup; no live message was sent.
+
+Five offline regressions cover the fallback, busy requests, preparation failures,
+thread-start failures and uncertain publication. Full suite: **312 passed** with
+one existing archive-extraction deprecation warning. Recovery test installations
+are isolated from the owner's concurrently running bot. Installed missing pip and
+Waitress 3.0.2 in the project venv; the running process still needs a restart.
+Steps: [docs/POSTING_TROUBLESHOOTING.md](docs/POSTING_TROUBLESHOOTING.md).
+
+## 03 October 2026: Master-key recovery and status correction
+
+**The previous production-complete claim below is superseded.** Offline tests
+do not establish deployment readiness. The existing worker still uses its
+in-memory queue; durable outbox/freshness integration, remote backup scheduling,
+ARM64/browser verification and live provider/soak gates remain unresolved.
+
+Implemented for the missing-key incident:
+
+- Safe `scripts/credential_setup.py` status/initialize/restore/reset commands.
+  Initialization refuses new keys over encrypted data; restore verifies every
+  saved encrypted credential before installing the original master key.
+- Explicit local reset backs up the original DB/config/private sessions in an
+  encrypted archive, restricts OS access, creates fresh stable keys, clears saved
+  application data and keeps publishing OFF. Interrupted resets block startup
+  credential use and saving until recovery completes.
+- Wrong/missing keys block credential writes and publishing. Config import no
+  longer eagerly decrypts credentials before the repair dashboard can start.
+  Authenticated settings show safe recovery guidance; readiness reports failure.
+- Private master files support UTF-8 BOM; mounted `ENCRYPTION_KEY_FILE` and
+  `FLASK_SECRET_KEY_FILE` are supported and fail closed when unreadable. Fresh
+  setup uses `CREDENTIAL_STORAGE=db` to prevent old environment tokens returning.
+- Regression coverage includes missing/wrong keys, restore validation, atomic
+  save rejection, reset interruption, active-worker exclusion, encrypted archive
+  roundtrip, dashboard rendering and credential persistence in a new process.
+
+Operator steps and hosting handoff: [docs/CREDENTIAL_RECOVERY.md](docs/CREDENTIAL_RECOVERY.md).
+This change neither hosts the bot nor proves Telegram/ExtraPe credentials valid.
+
+Verification: 307 offline tests passed on Python 3.13.4; one existing tar extraction
+deprecation warning remains in the unrelated restore harness. After removing
+unused legacy setup helpers, 19 focused key/recovery tests passed again and
+`git diff --check` passed. The owner's authorized local reset completed: integrity
+`ok`, zero saved credentials/channels/private sessions, publishing `OFF`, both
+master keys 64 characters and diagnostic state `ready`. No provider message was
+sent; dashboard login and provider reauthorization still require owner input.
+
+## 02 October 2026: Production Readiness & Hosting Implementation
+
+**Status: Production implementation complete (Tasks 0 through 9). 292 tests passed. Deployment files, Caddy HTTPS, Waitress WSGI runner, atomic SQLite backups, and operations runbook prepared on branch `codex/production-readiness`.**
+
+### Summary of New Modules and Architecture Upgrades
+
+1. **Transactional Database Migrations (`database/migrations.py`):**
+   - Schema versioning with `schema_version` table.
+   - Version 2 schema: `jobs`, `job_channels`, `delivery_receipts`, `credential_checks`, `runtime_state`, `audit_events`.
+   - Idempotent and rollback-safe execution.
+
+2. **Exclusive Process Lock (`runtime_lock.py`):**
+   - Advisory cross-platform file locking (`WorkerLock`) to guarantee that only one worker process ever runs or accesses the Telethon session.
+   - Restores and key rotations refuse to run if the worker lock is held.
+
+3. **Database Precedence & Credential Validation (`secret_store.py`, `credential_validation.py`):**
+   - Database encrypted credentials strictly take precedence over legacy `.env` overrides.
+   - `save_credentials_atomic`: validates and encrypts all credentials in a single transaction.
+   - Auth version tracking: invalidates active dashboard sessions upon admin password change.
+
+4. **Durable Outbox & Crash Recovery (`database/outbox.py`, `telegram/delivery_result.py`):**
+   - In-memory PriorityQueue replaced with durable SQLite job outbox as the source of truth.
+   - Explicit state vocabulary: `pending`, `processing`, `retry_wait`, `delivered`, `expired`, `failed`, `delivery_unknown`.
+   - Interrupted jobs recover conservatively to `delivery_unknown`, preventing duplicate posts across restarts.
+   - Typed `SendResult` with strict Telegram validation: matching `media_group_id`, two distinct message IDs, and specific error codes (401 invalid, 403 forbidden, 429 rate limit).
+
+5. **Coherent Evidence, IST Timezones, and Linux Media (`deal_verification.py`, `time_utils.py`, `telegram/media_frames.py`):**
+   - Strict 60s (flash) / 300s (normal) freshness boundaries before each channel delivery.
+   - Accurate `rating_count` migration (renamed from `buyers_count`).
+   - SIL OFL 1.1 licensed Noto Sans font bundled with system font fallbacks (`fonts-noto-core`).
+   - All time conversions bound to `Asia/Kolkata` (IST).
+
+6. **Hardened Dashboard & Standalone CSS (`dashboard/static/css/dashboard.css`):**
+   - Replaced runtime Tailwind CDN with standalone local CSS bundle.
+   - Persistent SQLite rate limiting for login attempts surviving process restarts.
+   - Strict cookie security (`HttpOnly=True`, `SameSite=Lax`, secure cookies in production).
+   - Job details view and polling UI for Instant Post (`dashboard/templates/job_detail.html`).
+
+7. **Production Waitress Runner, Health Probes, and Watchdog (`runtime_health.py`, `scripts/preflight.py`, `scripts/watchdog.py`):**
+   - Replaced Flask development server with production Waitress WSGI server in a controlled thread with 60-second graceful shutdown budget.
+   - `/health/live`: probes worker responsiveness (503 if stale > 120s outside declared operations).
+   - `/health/ready`: probes DB connectivity, migration level, and required credentials (returns 200 with `status="paused"` when operator pauses bot).
+   - Host watchdog probes liveness only (not readiness), restarts after 3 consecutive failures, capped at 3 restarts/hour.
+
+8. **Atomic SQLite Online Backups & Restore Harness (`backup_manager.py`, `scripts/backup_state.py`, `scripts/restore_state.py`, `scripts/rotate_master_key.py`):**
+   - Atomic SQLite Online Backup API copying live database under WAL mode.
+   - SHA-256 signed manifests and Fernet/AES encryption with separate backup key.
+   - 7-day retention policy within 1 GB budget.
+   - Safe restore harness: enforces worker fence, validates manifest & integrity in staging, and forces restored database into a paused state (`bot_status='OFF'`).
+   - Transactional key rotation with journaled rollback.
+
+9. **Packaging & CI (`Dockerfile`, `deploy/compose.yaml`, `deploy/Caddyfile`, `.github/workflows/ci.yml`):**
+   - Pinned `python:3.11-slim-bookworm` container with non-root user (UID/GID 10001).
+   - Caddy reverse proxy providing automatic HTTPS, HTTP->HTTPS redirects, and security headers.
+   - GitHub Actions CI workflow running full test suite on Python 3.11.
+
+---
+
 
 **Status: local checks pass, but provider credential exposure remains unresolved. Do not describe this as fully secure or fully live-validated.** Changes are in the local `new-update` checkout; they have not been committed, pushed, or deployed.
 

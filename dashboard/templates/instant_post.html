@@ -1,18 +1,18 @@
 {% extends 'base.html' %}
-{% block title %}🚀 Instant Post{% endblock %}
+{% block title %} Instant Post{% endblock %}
 
 {% block content %}
-<div class="flex-1 overflow-y-auto p-8">
+<div class="page-section">
     <div class="max-w-4xl mx-auto space-y-8">
 
-        <!-- 🚀 INSTANT POST SECTION -->
+        <!--  INSTANT POST SECTION -->
         <section
-            class="bg-white dark:bg-[#162128] rounded-2xl p-6 border border-violet-500/30 shadow-[0_0_20px_rgba(139,92,246,0.08)]">
-            <div class="flex items-center gap-2 mb-6 border-b border-slate-100 dark:border-slate-800 pb-4">
-                <span class="material-symbols-outlined text-violet-500">rocket_launch</span>
+            class="bg-white  rounded-2xl p-6 border border-violet-500/30 shadow-[0_0_20px_rgba(139,92,246,0.08)]">
+            <div class="flex items-center gap-2 mb-6 border-b border-slate-100  pb-4">
+                <svg class="icon text-violet-500" aria-hidden="true"><use href="#i-rocket_launch"/></svg>
                 <div>
-                    <h3 class="text-xl font-bold text-slate-900 dark:text-white">Instant Post</h3>
-                    <p class="text-xs text-slate-400 mt-1">paste any link here and post</p>
+                    <h3 class="text-xl font-bold text-slate-900 ">Instant Post</h3>
+                    <p class="text-xs text-slate-400 mt-1">Paste a supported Flipkart link to prepare a publishing job.</p>
                 </div>
             </div>
 
@@ -20,7 +20,7 @@
                 <div>
                     <label class="text-sm font-semibold text-slate-500 mb-2 block">Post format</label>
                     <select id="post_format"
-                        class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 text-sm outline-none focus:border-violet-500 mb-4">
+                        class="w-full bg-slate-50  border border-slate-200  rounded-xl p-3 text-sm outline-none focus:border-violet-500 mb-4">
                         <option value="default">Use Settings default</option>
                         <option value="hot_deal">Format 1 — HOT DEAL (Verified + Rating)</option>
                         <option value="mega_loot">Format 2 — MEGA LOOT (Urgent)</option>
@@ -29,68 +29,68 @@
                 <div>
                     <label class="text-sm font-semibold text-slate-500 mb-2 block">Flipkart Product Link</label>
                     <textarea id="product_url" rows="3"
-                        class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-4 font-mono text-sm outline-none focus:border-violet-500 transition-colors resize-none"
+                        class="w-full bg-slate-50  border border-slate-200  rounded-xl p-4 font-mono text-sm outline-none focus:border-violet-500 transition-colors resize-none"
                         placeholder="https://www.flipkart.com/product-name/p/itm..."></textarea>
                 </div>
 
                 <div class="flex items-center gap-4">
                     <button onclick="sendInstantPost()" id="postBtn"
                         class="flex items-center gap-2 py-3 px-6 rounded-xl font-bold text-white shadow-lg shadow-violet-500/20 hover:scale-[1.02] transition-all active:scale-95"
-                        style="background: linear-gradient(135deg, #8b5cf6 0%, #a855f7 50%, #c084fc 100%);">
-                        <span class="material-symbols-outlined">rocket_launch</span>
-                        Post Now 🚀
+                        style="background: var(--primary);">
+                        <svg class="icon" aria-hidden="true"><use href="#i-rocket_launch"/></svg>
+                        Prepare post
                     </button>
 
-                    <div id="statusMsg" class="text-sm font-semibold hidden"></div>
+                    <div id="statusMsg" role="status" aria-live="polite" class="text-sm font-semibold hidden"></div>
                 </div>
             </div>
         </section>
 
         <!-- HOW IT WORKS -->
         <section
-            class="bg-white dark:bg-[#162128] rounded-2xl p-6 border border-slate-200 dark:border-slate-800 shadow-sm">
+            class="bg-white  rounded-2xl p-6 border border-slate-200  shadow-sm">
             <div class="flex items-center gap-2 mb-4">
-                <span class="material-symbols-outlined text-amber-500">info</span>
-                <h3 class="text-lg font-bold text-slate-900 dark:text-white">How it is work ?</h3>
+                <svg class="icon text-amber-500" aria-hidden="true"><use href="#i-info"/></svg>
+                <h3 class="text-lg font-bold text-slate-900 ">How publishing works</h3>
             </div>
             <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <div class="flex flex-col items-center text-center p-4 rounded-xl bg-slate-50 dark:bg-[#1b2327]">
-                    <span class="material-symbols-outlined text-3xl text-violet-500 mb-2">content_paste</span>
-                    <span class="text-sm font-bold text-slate-700 dark:text-white">Step 1</span>
+                <div class="flex flex-col items-center text-center p-4 rounded-xl bg-slate-50 ">
+                    <svg class="icon text-3xl text-violet-500 mb-2" aria-hidden="true"><use href="#i-content_paste"/></svg>
+                    <span class="text-sm font-bold text-slate-700 ">Step 1</span>
                     <span class="text-xs text-slate-400 mt-1">Paste Flipkart Product link</span>
                 </div>
-                <div class="flex flex-col items-center text-center p-4 rounded-xl bg-slate-50 dark:bg-[#1b2327]">
-                    <span class="material-symbols-outlined text-3xl text-blue-500 mb-2">search</span>
-                    <span class="text-sm font-bold text-slate-700 dark:text-white">Step 2</span>
-                    <span class="text-xs text-slate-400 mt-1">Bot scrape product details</span>
+                <div class="flex flex-col items-center text-center p-4 rounded-xl bg-slate-50 ">
+                    <svg class="icon text-3xl text-blue-500 mb-2" aria-hidden="true"><use href="#i-search"/></svg>
+                    <span class="text-sm font-bold text-slate-700 ">Step 2</span>
+                    <span class="text-xs text-slate-400 mt-1">Check product details</span>
                 </div>
-                <div class="flex flex-col items-center text-center p-4 rounded-xl bg-slate-50 dark:bg-[#1b2327]">
-                    <span class="material-symbols-outlined text-3xl text-orange-500 mb-2">link</span>
-                    <span class="text-sm font-bold text-slate-700 dark:text-white">Step 3</span>
-                    <span class="text-xs text-slate-400 mt-1">Affiliate link generate </span>
+                <div class="flex flex-col items-center text-center p-4 rounded-xl bg-slate-50 ">
+                    <svg class="icon text-3xl text-orange-500 mb-2" aria-hidden="true"><use href="#i-link"/></svg>
+                    <span class="text-sm font-bold text-slate-700 ">Step 3</span>
+                    <span class="text-xs text-slate-400 mt-1">Convert affiliate link</span>
                 </div>
-                <div class="flex flex-col items-center text-center p-4 rounded-xl bg-slate-50 dark:bg-[#1b2327]">
-                    <span class="material-symbols-outlined text-3xl text-emerald-500 mb-2">send</span>
-                    <span class="text-sm font-bold text-slate-700 dark:text-white">Step 4</span>
-                    <span class="text-xs text-slate-400 mt-1">Post all channels</span>
+                <div class="flex flex-col items-center text-center p-4 rounded-xl bg-slate-50 ">
+                    <svg class="icon text-3xl text-emerald-500 mb-2" aria-hidden="true"><use href="#i-send"/></svg>
+                    <span class="text-sm font-bold text-slate-700 ">Step 4</span>
+                    <span class="text-xs text-slate-400 mt-1">Track channel delivery</span>
                 </div>
             </div>
         </section>
 
         <!-- TIPS -->
-        <section class="bg-white dark:bg-[#162128] rounded-2xl p-6 border border-amber-500/20 shadow-sm">
+        <section class="bg-white  rounded-2xl p-6 border border-amber-500/20 shadow-sm">
             <div class="flex items-center gap-2 mb-3">
-                <span class="material-symbols-outlined text-amber-400">tips_and_updates</span>
-                <h3 class="text-lg font-bold text-slate-900 dark:text-white">Tips</h3>
+                <svg class="icon text-amber-400" aria-hidden="true"><use href="#i-tips_and_updates"/></svg>
+                <h3 class="text-lg font-bold text-slate-900 ">Tips</h3>
             </div>
             <ul class="space-y-2 text-sm text-slate-400">
                 <li class="flex items-start gap-2">
                     <span class="text-emerald-400 mt-0.5">✓</span>
-                    <span>Bot loop bilkul nahi rukega — Instant Post alag background thread mein chalta hai</span>
+                    <span>Instant Post runs in the background; follow its job page for the outcome.</span>
                 </li>
                 <li class="flex items-start gap-2">
                     <span class="text-emerald-400 mt-0.5">✓</span>
-                    <span>Post hone mein 10-15 seconds lagenge (scraping + affiliate link generation)</span>
+                    <span>Processing time depends on product verification and affiliate conversion.</span>
                 </li>
                 <li class="flex items-start gap-2">
                     <span class="text-emerald-400 mt-0.5">✓</span>
@@ -122,10 +122,10 @@
 
         // Loading state
         btn.disabled = true;
-        btn.innerHTML = '<span class="material-symbols-outlined animate-spin">progress_activity</span> Processing...';
+        btn.innerHTML = '<svg class="icon animate-spin" aria-hidden="true"><use href="#i-progress_activity"/></svg> Processing...';
         btn.style.opacity = '0.6';
         msg.className = 'text-sm font-semibold text-amber-400';
-        msg.textContent = '⏳ Scraping & posting... 10-15 sec lagenge...';
+        msg.textContent = '⏳ Submitting your request. Delivery will be tracked separately.';
         msg.classList.remove('hidden');
 
         var csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
@@ -136,16 +136,20 @@
         })
             .then(r => r.json())
             .then(data => {
-                if (data.status === 'success') {
+                if (data.status === 'success' || data.status === 'accepted') {
                     msg.className = 'text-sm font-semibold text-emerald-400';
-                    msg.textContent = data.message;
+                    if (data.job_id) {
+                        msg.innerHTML = `${data.message} <br><a href="/jobs/${data.job_id}" class="text-primary hover:underline font-bold mt-1 inline-block">View Live Job Details & Channel Delivery →</a>`;
+                    } else {
+                        msg.textContent = data.message;
+                    }
                     document.getElementById('product_url').value = '';
                 } else {
                     msg.className = 'text-sm font-semibold text-red-500';
                     msg.textContent = data.message;
                 }
                 btn.disabled = false;
-                btn.innerHTML = '<span class="material-symbols-outlined">rocket_launch</span> Post Now 🚀';
+                btn.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-rocket_launch"/></svg> Prepare post';
                 btn.style.opacity = '1';
             })
             .catch(err => {
@@ -153,7 +157,7 @@
                 msg.textContent = '❌ Network Error: ' + err;
                 msg.classList.remove('hidden');
                 btn.disabled = false;
-                btn.innerHTML = '<span class="material-symbols-outlined">rocket_launch</span> Post Now 🚀';
+                btn.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-rocket_launch"/></svg> Prepare post';
                 btn.style.opacity = '1';
             });
     }
