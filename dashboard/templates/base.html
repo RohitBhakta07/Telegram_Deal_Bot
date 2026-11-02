@@ -1,150 +1,159 @@
 <!DOCTYPE html>
-<html class="dark" lang="en">
-
+<html lang="en">
 <head>
-    <meta charset="utf-8">
-    <meta content="width=device-width, initial-scale=1.0" name="viewport">
-    <title>Deal Hunter Bot - Admin Panel</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
-    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
-        rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <meta name="csrf-token" content="{{ csrf_token() }}">
-    <script>
-        // Global CSRF protection for all fetch POST/PUT/DELETE requests
-        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
-        const origFetch = window.fetch;
-        window.fetch = function(url, opts = {}) {
-            if (opts.method && ['POST', 'PUT', 'DELETE', 'PATCH'].includes(opts.method.toUpperCase())) {
-                opts.headers = opts.headers || {};
-                opts.headers['X-CSRF-Token'] = csrfToken;
-            }
-            return origFetch(url, opts);
-        };
-    </script>
-    <script id="tailwind-config">
-        tailwind.config = {
-            darkMode: "class",
-            theme: {
-                extend: {
-                    colors: {
-                        "primary": "#0da2e7",
-                        "background-light": "#f5f7f8",
-                        "background-dark": "#101c22",
-                    },
-                    fontFamily: {
-                        "display": ["Inter"]
-                    },
-                },
-            },
-        }
-    </script>
-    <style>
-        .gradient-accent {
-            background: linear-gradient(135deg, #0da2e7 0%, #a855f7 50%, #f97316 100%);
-        }
-
-        .gradient-accent-hover:hover {
-            filter: brightness(1.1);
-        }
-
-        .glass-panel {
-            background: rgba(255, 255, 255, 0.03);
-            backdrop-filter: blur(8px);
-            border: 1px solid rgba(255, 255, 255, 0.05);
-        }
-    </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Deal Hunter · {% block title %}Workspace{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <script>
+    const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
+    const origFetch = window.fetch;
+    window.fetch = function(url, opts = {}) {
+      if (opts.method && ['POST','PUT','DELETE','PATCH'].includes(opts.method.toUpperCase())) {
+        opts.headers = new Headers(opts.headers || {});
+        opts.headers.set('X-CSRF-Token', csrfToken);
+      }
+      return origFetch(url, opts);
+    };
+  </script>
 </head>
+<body>
+{% include '_icons.html' %}
+<a class="skip-link" href="#main-content">Skip to content</a>
+<div id="mobile-backdrop" class="drawer-backdrop hidden"></div>
 
-<body class="bg-background-light dark:bg-background-dark font-display text-slate-900 dark:text-slate-100 min-h-screen">
-    <div class="flex h-screen overflow-hidden">
-        <aside
-            class="w-64 flex-shrink-0 flex flex-col bg-slate-100 dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800">
-            <div class="p-6 flex flex-col h-full">
-                <div class="flex items-center gap-3 mb-10">
-                    <div
-                        class="size-10 rounded-xl gradient-accent flex items-center justify-center text-white shadow-lg shadow-primary/20">
-                        <span class="material-symbols-outlined">smart_toy</span>
-                    </div>
-                    <div class="flex flex-col">
-                        <h1 class="text-slate-900 dark:text-white text-base font-bold leading-none">Deal Hunter Bot</h1>
-                        <p class="text-slate-500 dark:text-slate-400 text-xs font-medium mt-1">Admin Panel</p>
-                    </div>
-                </div>
-                <nav class="flex-1 space-y-1">
-                    <a href="/"
-                        class="flex items-center gap-3 px-4 py-3 rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors">
-                        <span class="material-symbols-outlined text-[22px]">dashboard</span>
-                        <span class="text-sm font-semibold">Dashboard</span>
-                    </a>
-                    <a href="/channels"
-                        class="flex items-center gap-3 px-4 py-3 rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors">
-                        <span class="material-symbols-outlined text-[22px]">broadcast_on_home</span>
-                        <span class="text-sm font-semibold">Channels</span>
-                    </a>
-                    <a href="/categories"
-                        class="flex items-center gap-3 px-4 py-3 rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors">
-                        <span class="material-symbols-outlined text-[22px]">memory</span>
-                        <span class="text-sm font-semibold">Categories</span>
-                    </a>
-                    <a href="/flash_deals"
-                        class="flex items-center gap-3 px-4 py-3 rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors">
-                        <span class="material-symbols-outlined text-[22px] text-red-500">electric_bolt</span>
-                        <span class="text-sm font-semibold">Flash Deals</span>
-                    </a>
-                    <a href="/instant_post"
-                        class="flex items-center gap-3 px-4 py-3 rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors">
-                        <span class="material-symbols-outlined text-[22px] text-violet-500">rocket_launch</span>
-                        <span class="text-sm font-semibold">Instant Post</span>
-                    </a>
-                    <a href="/post_history"
-                        class="flex items-center gap-3 px-4 py-3 rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors">
-                        <span class="material-symbols-outlined text-[22px] text-amber-500">history</span>
-                        <span class="text-sm font-semibold">Post History</span>
-                    </a>
-                    <a href="/live_console"
-                        class="flex items-center gap-3 px-4 py-3 rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors">
-                        <span class="material-symbols-outlined text-[22px]">terminal</span>
-                        <span class="text-sm font-semibold">Live Console</span>
-                    </a>
-                    <a href="/settings"
-                        class="flex items-center gap-3 px-4 py-3 rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors">
-                        <span class="material-symbols-outlined text-[22px]">settings</span>
-                        <span class="text-sm font-semibold">Settings</span>
-                    </a>
-                </nav>
-            </div>
-        </aside>
-
-        <main class="flex-1 flex flex-col overflow-y-auto">
-            <header
-                class="flex items-center justify-between px-8 py-4 bg-white/50 dark:bg-background-dark/50 backdrop-blur-md sticky top-0 z-10 border-b border-slate-200 dark:border-slate-800">
-                <div class="flex items-center gap-4">
-                    <h2 class="text-xl font-bold text-slate-900 dark:text-white">{% block title %}{% endblock %}</h2>
-                </div>
-                <div class="flex items-center gap-6">
-                    <div class="flex items-center gap-3">
-                        <div class="flex flex-col items-end">
-                            <span class="text-sm font-bold text-slate-900 dark:text-white leading-none">{{ session.get('username', 'Admin') }}</span>
-                            <span class="text-[10px] text-slate-500 font-medium uppercase tracking-wider">Super
-                                Admin</span>
-                        </div>
-                        <img alt="Admin Avatar" class="size-10 rounded-full border-2 border-primary/20 p-0.5"
-                            src="https://ui-avatars.com/api/?name={{ session.get('username', 'Admin') }}&background=0da2e7&color=fff">
-                        <form method="POST" action="/logout">
-                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <button type="submit" title="Logout"
-                            class="p-2 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors">
-                            <span class="material-symbols-outlined text-xl">logout</span>
-                            </button>
-                        </form>
-                    </div>
-                </div>
-            </header>
-
-            {% block content %}{% endblock %}
-        </main>
+<aside id="sidebar" class="app-sidebar" aria-label="Main navigation">
+  <a class="brand" href="/" aria-label="Deal Hunter Home">
+    <div class="brand-mark">
+      <svg class="icon" aria-hidden="true" style="width:22px;height:22px;"><use href="#i-smart_toy"/></svg>
     </div>
-</body>
+    <div>
+      <div class="brand-title">
+        <span>Deal Hunter</span>
+        <span class="brand-badge">PRO</span>
+      </div>
+      <small>AUTOMATION HUB</small>
+    </div>
+  </a>
 
+  <button id="close-menu" class="icon-button mobile-only" type="button" aria-label="Close navigation">
+    <svg class="icon"><use href="#i-close"/></svg>
+  </button>
+
+  <p class="nav-caption">WORKSPACE</p>
+  <nav>
+    {% for href, label, icon, badge in [
+      ('/', 'Overview', 'dashboard', ''),
+      ('/channels', 'Channels', 'campaign', ''),
+      ('/categories', 'Categories', 'category', ''),
+      ('/flash_deals', 'Flash deals', 'bolt', 'HOT'),
+      ('/instant_post', 'Instant post', 'send', ''),
+      ('/post_history', 'Post history', 'history', '')
+    ] %}
+    <a href="{{ href }}" class="nav-item {{ 'active' if request.path == href else '' }}" {% if request.path == href %}aria-current="page"{% endif %}>
+      <svg class="icon" aria-hidden="true"><use href="#i-{{ icon }}"/></svg>
+      <span>{{ label }}</span>
+      {% if badge == 'HOT' %}
+      <span class="nav-badge-hot">HOT</span>
+      {% endif %}
+    </a>
+    {% endfor %}
+  </nav>
+
+  <p class="nav-caption">CONTROL & LOGS</p>
+  <nav>
+    {% for href, label, icon, badge in [
+      ('/live_console', 'Live console', 'terminal', 'LIVE'),
+      ('/settings', 'Settings', 'settings', '')
+    ] %}
+    <a href="{{ href }}" class="nav-item {{ 'active' if request.path == href else '' }}" {% if request.path == href %}aria-current="page"{% endif %}>
+      <svg class="icon" aria-hidden="true"><use href="#i-{{ icon }}"/></svg>
+      <span>{{ label }}</span>
+      {% if badge == 'LIVE' %}
+      <span class="nav-badge-live">LIVE</span>
+      {% endif %}
+    </a>
+    {% endfor %}
+  </nav>
+
+  <div class="sidebar-note">
+    <span class="eyebrow">
+      <svg class="icon" style="width:12px;height:12px;" aria-hidden="true"><use href="#i-check_circle"/></svg>
+      ENGINE ACTIVE
+    </span>
+    <p>Deal scraper and Telegram broadcast pipeline running.</p>
+    <a href="/live_console">
+      Inspect live console <span aria-hidden="true">→</span>
+    </a>
+  </div>
+
+  <div class="sidebar-account">
+    <span class="avatar">{{ session.get('username', 'A')[:1]|upper }}</span>
+    <div style="flex:1;min-width:0;">
+      <strong>{{ session.get('username', 'Admin') }}</strong>
+      <small>Workspace owner</small>
+    </div>
+    <a href="/settings" title="Account settings" style="color:#64748b;padding:4px;" aria-label="Settings">
+      <svg class="icon" style="width:16px;height:16px;"><use href="#i-tune"/></svg>
+    </a>
+  </div>
+</aside>
+
+<div class="app-frame">
+  <header class="app-header">
+    <div class="flex items-center gap-3 min-w-0">
+      <button id="mobile-menu-btn" class="icon-button mobile-only" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">
+        <svg class="icon"><use href="#i-menu"/></svg>
+      </button>
+      <span class="breadcrumb">
+        <span>Workspace</span>
+        <span aria-hidden="true">/</span>
+        <strong>{{ self.title() }}</strong>
+      </span>
+    </div>
+
+    <div class="flex items-center gap-3">
+      <span class="badge badge-success hidden md:inline-flex" style="padding:5px 12px;font-size:11px;">
+        Pipeline Online
+      </span>
+      <a href="/instant_post" class="btn btn-primary" style="min-height:36px;padding:7px 14px;font-size:12px;">
+        <svg class="icon" style="width:14px;height:14px;" aria-hidden="true"><use href="#i-bolt"/></svg>
+        <span>Instant post</span>
+      </a>
+      <form method="POST" action="/logout" style="margin:0;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="signout" type="submit" aria-label="Sign out">
+          <svg class="icon" aria-hidden="true"><use href="#i-logout"/></svg>
+          <span>Sign out</span>
+        </button>
+      </form>
+    </div>
+  </header>
+
+  <main id="main-content" class="page-content" tabindex="-1">
+    {% if request.path != '/' %}
+    <div class="page-heading">
+      <p class="eyebrow">DEAL HUNTER / WORKSPACE</p>
+      <h1>{{ self.title() }}</h1>
+      <p>{{ {'/channels':'Choose where your deals are published.','/categories':'Shape your feed with keywords and qualification rules.','/flash_deals':'Manage time-sensitive searches and discount targets.','/instant_post':'Prepare a product for publishing and track its delivery.','/post_history':'Review your published deals and affiliate links.','/settings':'Configure your integrations, publishing preferences and account.','/live_console':'Inspect activity and diagnose problems in your worker.'}.get(request.path, 'Review processing progress and channel delivery outcomes.') }}</p>
+    </div>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="app-footer">
+    <div class="flex items-center gap-2">
+      <strong style="color:#f8fafc;">Deal Hunter Pro</strong>
+      <span>· Automated Telegram Commerce Engine</span>
+    </div>
+    <span>Your channels · Your control · 24/7 Scraping</span>
+  </footer>
+</div>
+
+<script src="{{ url_for('static', filename='js/dashboard.js') }}" defer></script>
+</body>
 </html>

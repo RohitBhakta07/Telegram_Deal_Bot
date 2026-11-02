@@ -31,14 +31,9 @@ def get_affiliate_link(original_url):
     # ExtraPe returning a syntactically valid URL is link conversion, not guaranteed attribution.
     from database import db_manager
     try:
-        db_fallback = db_manager.get_setting('AFFILIATE_PARAM_FALLBACK')
+        fallback_enabled = db_manager.get_setting('AFFILIATE_PARAM_FALLBACK', 'OFF') == 'ON'
     except Exception:
-        db_fallback = None
-
-    if db_fallback is not None:
-        fallback_enabled = db_fallback == 'ON'
-    else:
-        fallback_enabled = config._load_secret('AFFILIATE_PARAM_FALLBACK') == 'ON'
+        fallback_enabled = False
 
     if not fallback_enabled:
         logger.warning('Affiliate userbot conversion unavailable; query parameter fallback is disabled (OFF).')

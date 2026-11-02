@@ -1,5 +1,9 @@
 # Oracle Cloud Always Free Setup Guide — Deal Hunter Bot
 
+> 3 October 2026 correction: use [the current 24/7 runbook](../docs/RUN_24_7.md).
+> This older guide does not prove production readiness or guarantee a zero-cost
+> allocation. Never generate replacement encryption keys for an existing DB.
+
 This guide details how to set up the Deal Hunter Bot on an Oracle Cloud Infrastructure (OCI) Always Free Linux ARM64 instance with Caddy automatic HTTPS.
 
 ---

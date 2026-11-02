@@ -46,14 +46,14 @@ def test_console_treats_product_log_content_as_text(tmp_path, monkeypatch):
     assert 'logContent.textContent = data' in client.get('/live_console').text
 
 
-def test_affiliate_failure_holds_post_and_fallback_uses_latest_settings(monkeypatch):
+def test_affiliate_failure_holds_post_and_fallback_uses_latest_settings(secret_db, monkeypatch):
     links = importlib.import_module('affiliate_links')
     monkeypatch.setattr(links, 'get_sync_link', lambda url: url)
     settings = {}
     monkeypatch.setattr(links.config, '_load_secret', lambda key: settings.get(key, ''))
     url = 'https://www.flipkart.com/item/p/123?pid=ABC'
     assert links.get_affiliate_link(url) is None
-    settings['AFFILIATE_PARAM_FALLBACK'] = 'ON'
+    db_manager.update_setting('AFFILIATE_PARAM_FALLBACK', 'ON')
     settings['EXTRAPE_AFFID'] = 'our-account'
     assert 'affid=our-account' in links.get_affiliate_link(url)
     assert links.get_affiliate_link('https://fkrt.it/short') is None

@@ -9,6 +9,7 @@ get_sync_link() safe to call from any thread.
 The .session file persists auth credentials across restarts.
 """
 import asyncio
+import logging
 import re
 import sys
 import os
@@ -27,6 +28,7 @@ except Exception:
     TelegramClient = None
 
 EXTRAPE_BOT_USERNAME = '@ExtraPeBot'
+logger = logging.getLogger('dealbuddy')
 _REPLY_TIMEOUT = 60
 _REQUEST_TIMEOUT = 75
 _DISCONNECT_TIMEOUT = 5
@@ -132,7 +134,7 @@ async def _read_affiliate_reply(client, original_link):
             for url in urls:
                 accepted = _trusted_affiliate_url(url, original_link)
                 if accepted:
-                    print("[ExtraPe] Affiliate link received.")
+                    logger.info("[ExtraPe] Affiliate link received.")
                     return accepted
     return original_link
 
@@ -140,20 +142,20 @@ async def _read_affiliate_reply(client, original_link):
 async def _get_extrape_link(client, original_link):
     try:
         if not await client.is_user_authorized():
-            print("[ExtraPe] Userbot is NOT authorized. Using original link.")
+            logger.warning("[ExtraPe] Userbot is NOT authorized. Stop bot/dashboard, run login_userbot.py, then restart. Returning original link to caller; this is not an affiliate conversion.")
             return original_link
-        print("[ExtraPe] Sending link and waiting for reply...")
+        logger.info("[ExtraPe] Sending link and waiting for reply...")
         return await asyncio.wait_for(
             _read_affiliate_reply(client, original_link), timeout=_REPLY_TIMEOUT,
         )
     except asyncio.TimeoutError:
-        print("[ExtraPe] Reply deadline expired. Using original link.")
+        logger.warning("[ExtraPe] Reply deadline expired. No affiliate conversion confirmed.")
         return original_link
     except ConnectionError:
-        print("[ExtraPe] Telegram connection error. Using original link.")
+        logger.warning("[ExtraPe] Telegram connection error. No affiliate conversion confirmed.")
         return original_link
     except Exception as e:
-        print(f"[ExtraPe] Userbot error ({type(e).__name__}). Using original link.")
+        logger.warning("[ExtraPe] Userbot error (%s). No affiliate conversion confirmed.", type(e).__name__)
         return original_link
 
 
@@ -163,7 +165,7 @@ async def _disconnect_and_release(client):
     try:
         await client.disconnect()
     except Exception as exc:
-        print(f"[ExtraPe] Disconnect failed ({type(exc).__name__}); restart required.")
+        logger.warning("[ExtraPe] Disconnect failed (%s); restart required.", type(exc).__name__)
     else:
         _session_lock.release()
 
@@ -175,21 +177,21 @@ async def _convert_link(client, original_link):
 
 async def _run_async(original_link):
     if not _session_lock.acquire(blocking=False):
-        print("[ExtraPe] Conversion already active. Using original link.")
+        logger.warning("[ExtraPe] Conversion already active. No affiliate conversion confirmed for this request.")
         return original_link
     client = None
     try:
         api_id = config._load_secret('API_ID')
         api_hash = config._load_secret('API_HASH')
         if not api_id or not api_hash:
-            print("[ExtraPe] API_ID/API_HASH missing; userbot disabled.")
+            logger.warning("[ExtraPe] API_ID/API_HASH missing; userbot disabled. Save both in dashboard Settings.")
             return original_link
         client = TelegramClient(_session_file, api_id, api_hash)
         return await asyncio.wait_for(
             _convert_link(client, original_link), timeout=_REQUEST_TIMEOUT,
         )
     except Exception as exc:
-        print(f"[ExtraPe] Conversion failed ({type(exc).__name__}). Using original link.")
+        logger.warning("[ExtraPe] Conversion failed (%s). No affiliate conversion confirmed.", type(exc).__name__)
         return original_link
     finally:
         if client is None:
@@ -201,7 +203,7 @@ async def _run_async(original_link):
             try:
                 await asyncio.wait_for(asyncio.shield(cleanup), _DISCONNECT_TIMEOUT)
             except asyncio.TimeoutError:
-                print("[ExtraPe] Disconnect still pending; conversions remain disabled until cleanup.")
+                logger.warning("[ExtraPe] Disconnect still pending; conversions remain disabled until cleanup.")
 
 
 # -------------------------------------------------------------------
@@ -211,7 +213,7 @@ def get_sync_link(original_link):
     if not original_link:
         return original_link
     if TelegramClient is None:
-        print("[ExtraPe] Telethon not installed. Using original link.")
+        logger.warning("[ExtraPe] Telethon not installed. No affiliate conversion confirmed.")
         return original_link
 
     loop = _start_loop_thread()
@@ -225,8 +227,8 @@ def get_sync_link(original_link):
     except asyncio.TimeoutError:
         if future is not None:
             future.cancel()
-        print("[ExtraPe] Sync call timed out; conversion cancelled. Using original link.")
+        logger.warning("[ExtraPe] Sync call timed out; conversion cancelled. No affiliate conversion confirmed.")
         return original_link
     except Exception as e:
-        print(f"[ExtraPe] Sync link error ({type(e).__name__}). Using original link.")
+        logger.warning("[ExtraPe] Sync link error (%s). No affiliate conversion confirmed.", type(e).__name__)
         return original_link

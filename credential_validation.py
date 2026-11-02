@@ -34,6 +34,10 @@ def save_credentials_atomic(secrets_dict: Dict[str, str], actor: str = "admin") 
     if not encrypted_updates:
         return 0
 
+    # Prevent mixing new ciphertext with an existing DB encrypted by another key.
+    from credential_recovery import require_usable_key
+    require_usable_key()
+
     # Step 2: Atomic commit to SQLite
     conn = db_manager._get_connection()
     try:

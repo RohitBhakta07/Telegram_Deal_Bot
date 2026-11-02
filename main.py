@@ -17,6 +17,7 @@ import threading
 import logging
 import signal
 import json
+from datetime import datetime, timezone
 from logging.handlers import RotatingFileHandler
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -63,8 +64,11 @@ def log_warn(msg): _logger.warning(msg)
 def log_error(msg): _logger.error(msg)
 def log_debug(msg): _logger.debug(msg)
 
-from analyzer.trends import get_current_trend
-from scraper.flipkart import scrape_keyword_full
+from analyzer.trends import fetch_trends, get_current_trend
+from analyzer.search_scheduler import plan_batch, record_result, start_task, task_settings as scheduled_settings
+from analyzer.search_models import SearchResult
+from database import category_repository
+from scraper.flipkart import scrape_keyword_full, scrape_keyword_detailed
 from database import db_manager
 from analyzer.keyword_selector import select_smart_keywords, record_keyword_result
 from telegram.post_format import build_deal_message, resolve_post_format
@@ -130,6 +134,27 @@ def scrape_worker(*args):
         return scrape_keyword_full(*args)
     finally:
         cleanup_thread()
+
+
+def scrape_worker_detailed(*args):
+    try:
+        return scrape_keyword_detailed(*args)
+    finally:
+        cleanup_thread()
+
+
+def scrape_scheduled_task(task_id, settings, deal_queue, skip_link_fn):
+    task = start_task(task_id, now=time.time())
+    if task is None:
+        return None
+    context = scheduled_settings(task_id)
+    current_settings = dict(settings)
+    current_settings.update(min_discount=context['min_discount'],
+                            priority_weight=context['quality_weight'],
+                            post_format=context['post_format'])
+    node = category_repository.get_category(task.selected_owner_id)
+    current_settings['category_name'] = node.name if node else 'GENERAL'
+    return scrape_worker_detailed(task.query, current_settings, deal_queue, skip_link_fn)
 
 
 def _post_single_deal(deal_queue, stop_event, item, priority, timestamp, final_affiliate_link):
@@ -393,17 +418,20 @@ def run_bot():
 def _run_rounds(deal_queue, stop_event, ss):
     # Recover state from DB
     round_in_hour = int(_load_state(_KEY_CURRENT_ROUND, '0'))
-    is_live_trend_round = _load_state(_KEY_IS_TREND_ROUND, 'True') == 'True'
 
-    saved_memory = db_manager.get_setting('used_keywords', '')
-    used_keywords = set(saved_memory.split(',')) if saved_memory else set()
+    # Recover interrupted search tasks and publication claims from previous runs
     try:
-        keyword_stats = json.loads(db_manager.get_setting(_KEY_KEYWORD_STATS, '{}') or '{}')
-        if not isinstance(keyword_stats, dict):
-            keyword_stats = {}
-    except (TypeError, ValueError):
-        keyword_stats = {}
-    log_info(f"State recovered: round={round_in_hour}, trend_round={is_live_trend_round}, keywords={len(used_keywords)}")
+        recovered = category_repository.recover_interrupted_tasks(now=time.time())
+        if recovered > 0:
+            log_info(f"Recovered {recovered} interrupted search tasks.")
+        from database import outbox
+        rec_claims = outbox.recover_interrupted_claims(now=time.time())
+        if rec_claims > 0:
+            log_info(f"Recovered {rec_claims} interrupted publication claims.")
+    except Exception as e:
+        log_warn(f"Error during state recovery: {e}")
+
+    log_info(f"State recovered: round={round_in_hour}")
 
     while not stop_event.is_set():
         try:
@@ -419,61 +447,21 @@ def _run_rounds(deal_queue, stop_event, ss):
                     break
                 continue
 
-            # Read categories
+            # Load dynamic category tree
             try:
-                db_categories = db_manager.get_all_categories()
+                tree = category_repository.get_category_tree()
             except Exception as e:
                 log_error(f"Categories DB error: {e}")
                 if stop_event.wait(timeout=120):
                     break
                 continue
 
-            if not db_categories:
-                log_warn("No categories found. Waiting...")
+            if not tree or not tree.nodes:
+                log_warn("No categories found in category tree. Waiting...")
                 if stop_event.wait(timeout=120):
                     break
                 continue
 
-            db_categories = db_manager.order_categories_by_priority(db_categories)
-            keyword_weights = db_manager.build_keyword_weights(db_categories)
-
-            # Build category maps
-            MARKET_DATA = {}
-            ALL_KEYWORDS_SET = set()
-            category_priority_map = {}
-            category_format_map = {}
-            category_by_keyword = {}
-
-            for cat in db_categories:
-                try:
-                    cat_name = cat[1]
-                    cat_keywords = [k.strip().lower() for k in cat[2].split(',')]
-                    min_disc = int(cat[3])
-                    priority = cat[4] if len(cat) > 4 else 'MEDIUM'
-                    post_fmt = cat[5] if len(cat) > 5 else 'default'
-
-                    MARKET_DATA[cat_name] = {
-                        "keywords": cat_keywords,
-                        "min_discount": min_disc,
-                    }
-                    ALL_KEYWORDS_SET.update(cat_keywords)
-                    category_priority_map[cat_name] = db_manager.get_priority_weight(priority)
-                    category_format_map[cat_name] = post_fmt
-                    for keyword in cat_keywords:
-                        category_by_keyword.setdefault(keyword, cat_name)
-                except (IndexError, TypeError, ValueError) as e:
-                    log_warn(f"Category data corrupt, skip: {e}")
-                    continue
-
-            if not ALL_KEYWORDS_SET:
-                log_warn("No valid keywords found. Waiting...")
-                if stop_event.wait(timeout=120):
-                    break
-                continue
-
-            # Filter used keywords to existing ones
-            with _state_lock:
-                used_keywords = used_keywords.intersection(ALL_KEYWORDS_SET)
             clear_old_links()
 
             # Read settings
@@ -487,104 +475,74 @@ def _run_rounds(deal_queue, stop_event, ss):
                 keywords_per_round, max_workers, min_buyers, max_pages = 4, 2, 1000, 3
                 allow_missing = False
 
-            round_label = "LIVE MARKET TREND" if is_live_trend_round else "DATABASE ROTATION"
-            log_info(f"--- ROUND {round_in_hour+1}/4 : {round_label} ---")
+            log_info(f"--- ROUND {round_in_hour+1}/4 : DYNAMIC CATEGORY TREE & TREND DISPATCH ---")
             log_info(f"Workers={max_workers} | MinBuyers={min_buyers} | MaxPages={max_pages}")
 
-            # Select keywords
-            keywords_to_scrape = []
+            # Fetch trend snapshot
+            trends_snapshot = fetch_trends()
 
-            if is_live_trend_round:
-                try:
-                    trend = get_current_trend(list(ALL_KEYWORDS_SET))
-                    log_info(f"Trending keyword: {trend}")
-                    with _state_lock:
-                        if trend not in used_keywords:
-                            keywords_to_scrape.append(trend)
-                        else:
-                            log_info(f"'{trend}' already used. Using DB backup.")
-                except Exception as e:
-                    log_warn(f"Google Trends error: {e}. Using DB backup.")
+            # Plan search batch with 75% priority/trend and 25% coverage targets
+            planned_tasks = plan_batch(
+                tree=tree,
+                trends=trends_snapshot,
+                budget=keywords_per_round,
+                now=time.time(),
+                preview=False,
+            )
 
-            with _state_lock:
-                remaining_pool = list(ALL_KEYWORDS_SET - used_keywords - set(keywords_to_scrape))
-            if not remaining_pool:
-                with _state_lock:
-                    used_keywords.clear()
-                remaining_pool = list(ALL_KEYWORDS_SET - set(keywords_to_scrape))
+            if not planned_tasks:
+                log_warn("No eligible search tasks planned for this round.")
+            else:
+                log_info(f"Planned {len(planned_tasks)} search tasks: {[f'{t.query} ({t.reason})' for t in planned_tasks]}")
 
-            needed = keywords_per_round - len(keywords_to_scrape)
-            keywords_to_scrape.extend(select_smart_keywords(
-                remaining_pool,
-                needed,
-                keyword_weights,
-                keyword_stats,
-                category_by_keyword,
-            ))
+                # Parallel scraping with structured reporting
+                with ThreadPoolExecutor(max_workers=max_workers) as executor:
+                    futures = {}
+                    for idx, task in enumerate(planned_tasks):
+                        res_path = tree.resolve_path(task.selected_owner_id)
+                        owner_node = tree.get_node(task.selected_owner_id)
+                        category_name = owner_node.name if owner_node else "GENERAL"
 
-            log_info(f"Scraping this round: {keywords_to_scrape}")
+                        strictest_min_discount = max(
+                            (tree.resolve_path(cid).effective_min_discount for cid in task.contributor_ids if tree.get_node(cid)),
+                            default=res_path.effective_min_discount,
+                        )
 
-            # Parallel scraping
-            with ThreadPoolExecutor(max_workers=max_workers) as executor:
-                futures = {}
-                for idx, kw in enumerate(keywords_to_scrape):
-                    # Find matching category
-                    matched_cat = None
-                    matched_discount = 60
-                    for cat_name, data in MARKET_DATA.items():
-                        if kw in data['keywords']:
-                            matched_cat = cat_name
-                            matched_discount = data['min_discount']
-                            break
+                        task_settings = {
+                            'min_discount': strictest_min_discount,
+                            'min_buyers_count': min_buyers,
+                            'max_pages': max_pages,
+                            'category_name': category_name,
+                            'priority_weight': res_path.effective_quality_weight,
+                            'post_format': res_path.effective_post_format,
+                            'allow_missing_buyers': allow_missing,
+                            'price_screenshot_on': ss == 'ON',
+                        }
 
-                    if matched_cat is None:
-                        matched_discount = 60
+                        log_info(f"[{idx+1}/{len(planned_tasks)}] Submitting task {task.id}: '{task.query}' (Reason={task.reason}, Cat={category_name}, MinDisc={strictest_min_discount}%)")
+                        future = executor.submit(
+                            scrape_scheduled_task, task.id, task_settings, deal_queue, is_link_already_sent,
+                        )
+                        futures[future] = task
 
-                    kw_settings = {
-                        'min_discount': matched_discount,
-                        'min_buyers_count': min_buyers,
-                        'max_pages': max_pages,
-                        'category_name': matched_cat or 'GENERAL',
-                        'priority_weight': category_priority_map.get(matched_cat, 2),
-                        'post_format': category_format_map.get(matched_cat, 'hot_deal'),
-                        'allow_missing_buyers': allow_missing,
-                        'price_screenshot_on': ss == 'ON',
-                    }
+                    for future in as_completed(futures):
+                        task = futures[future]
+                        try:
+                            search_res = future.result()
+                            if search_res is None:
+                                log_info(f"Task {task.id} cancelled before dispatch after configuration change.")
+                                continue
+                            if not isinstance(search_res, SearchResult):
+                                search_res = SearchResult(status="failed", error_code="InvalidResultType")
+                            record_result(task.id, search_res, now=time.time())
+                            log_info(f"Task {task.id} done: '{task.query}' | status={search_res.status} | qualified={search_res.qualified_count} | enqueued={search_res.enqueued_count}")
+                        except Exception as e:
+                            log_error(f"Task {task.id} error ('{task.query}'): {e}")
+                            fail_res = SearchResult(status="failed", error_code=type(e).__name__)
+                            record_result(task.id, fail_res, now=time.time())
 
-                    log_info(f"[{idx+1}/{len(keywords_to_scrape)}] Submitting: '{kw}' (Cat={matched_cat or 'GENERAL'})")
-                    future = executor.submit(
-                        scrape_worker, kw, kw_settings, deal_queue, is_link_already_sent,
-                    )
-                    futures[future] = kw
-
-                for future in as_completed(futures):
-                    kw = futures[future]
-                    try:
-                        deals_found = future.result() or 0
-                        record_keyword_result(keyword_stats, kw, deals_found)
-                        with _state_lock:
-                            used_keywords.add(kw)
-                        log_info(f"Scraper done: '{kw}' | qualified={deals_found}")
-                    except Exception as e:
-                        log_error(f"Scraper error ({kw}): {e}")
-                        record_keyword_result(keyword_stats, kw, 0)
-                        with _state_lock:
-                            used_keywords.add(kw)
-
-            # Persist state
-            with _state_lock:
-                _save_state(**{_KEY_USED_KEYWORDS: ','.join(used_keywords)})
-            _save_state(**{_KEY_KEYWORD_STATS: json.dumps(keyword_stats, separators=(',', ':'))})
-
-            is_live_trend_round = not is_live_trend_round
             round_in_hour += 1
-
-            # Persist round state
-            _save_state(**{
-                _KEY_CURRENT_ROUND: str(round_in_hour),
-                _KEY_IS_TREND_ROUND: str(is_live_trend_round),
-            })
-
+            _save_state(**{_KEY_CURRENT_ROUND: str(round_in_hour)})
             log_info(f"Queue size: {deal_queue.qsize()} deals pending")
 
         except Exception as e:
@@ -736,7 +694,11 @@ if __name__ == "__main__":
     try:
         try:
             db_manager.init_db()
-            log_info("Database initialized.")
+            rec_tasks = category_repository.recover_interrupted_tasks(now=time.time())
+            from database import outbox
+            rec_jobs = outbox.recover_interrupted_jobs(now=time.time())
+            rec_claims = outbox.recover_interrupted_claims(now=time.time())
+            log_info(f"Database initialized. Recovered {rec_tasks} search tasks, {rec_jobs} outbox jobs, {rec_claims} claims.")
         except Exception as e:
             log_error(f"CRITICAL: Database init failed ({type(e).__name__})")
             raise SystemExit(1)
@@ -749,8 +711,19 @@ if __name__ == "__main__":
         dashboard_server.start()
 
         # Main bot loop with bounded restart/crash recovery
+        from credential_recovery import key_status
+        last_key_state = None
         while not global_stop.is_set():
             try:
+                state = key_status()
+                if state['state'] != 'ready':
+                    if state['state'] != last_key_state:
+                        log_error('Publishing blocked: ' + state['message'])
+                    last_key_state = state['state']
+                    health_tracker.record_progress('credentials_blocked')
+                    global_stop.wait(5)
+                    continue
+                last_key_state = None
                 run_bot()
                 if global_stop.is_set():
                     break

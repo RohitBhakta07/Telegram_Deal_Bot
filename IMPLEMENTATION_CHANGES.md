@@ -1,8 +1,66 @@
 # Deal Hunter Bot — Implementation Changes
 
-Last updated: 02 October 2026 (Asia/Kolkata)
+Last updated: 03 October 2026 (Asia/Kolkata)
 
 This document records the implemented fixes and the current production flow. It is intended to be kept in Git with the source code. Generated screenshots, media frames, local databases, sessions, logs, and secrets are excluded through `.gitignore`.
+
+## 03 October 2026: Scraped deals not posting
+
+The owner's console log showed qualifying deals followed by missing ExtraPe
+API_ID/API_HASH and `ValueError`. Reproduced the exact failure: the ordinary
+`AFFILIATE_PARAM_FALLBACK` setting was sent to the sensitive-key-only loader when
+absent from a fresh database. It now defaults OFF through the settings store;
+unavailable conversion holds the post without that exception.
+
+Instant Post now reserves capacity before enqueueing, preventing busy requests
+from creating orphan jobs. Pre-publication exceptions and thread-start failures
+become explicit failures; exceptions after publication begins are held as unknown.
+This does not repair older pending jobs or complete the durable worker integration.
+Provider credentials/session still need owner setup; no live message was sent.
+
+Five offline regressions cover the fallback, busy requests, preparation failures,
+thread-start failures and uncertain publication. Full suite: **312 passed** with
+one existing archive-extraction deprecation warning. Recovery test installations
+are isolated from the owner's concurrently running bot. Installed missing pip and
+Waitress 3.0.2 in the project venv; the running process still needs a restart.
+Steps: [docs/POSTING_TROUBLESHOOTING.md](docs/POSTING_TROUBLESHOOTING.md).
+
+## 03 October 2026: Master-key recovery and status correction
+
+**The previous production-complete claim below is superseded.** Offline tests
+do not establish deployment readiness. The existing worker still uses its
+in-memory queue; durable outbox/freshness integration, remote backup scheduling,
+ARM64/browser verification and live provider/soak gates remain unresolved.
+
+Implemented for the missing-key incident:
+
+- Safe `scripts/credential_setup.py` status/initialize/restore/reset commands.
+  Initialization refuses new keys over encrypted data; restore verifies every
+  saved encrypted credential before installing the original master key.
+- Explicit local reset backs up the original DB/config/private sessions in an
+  encrypted archive, restricts OS access, creates fresh stable keys, clears saved
+  application data and keeps publishing OFF. Interrupted resets block startup
+  credential use and saving until recovery completes.
+- Wrong/missing keys block credential writes and publishing. Config import no
+  longer eagerly decrypts credentials before the repair dashboard can start.
+  Authenticated settings show safe recovery guidance; readiness reports failure.
+- Private master files support UTF-8 BOM; mounted `ENCRYPTION_KEY_FILE` and
+  `FLASK_SECRET_KEY_FILE` are supported and fail closed when unreadable. Fresh
+  setup uses `CREDENTIAL_STORAGE=db` to prevent old environment tokens returning.
+- Regression coverage includes missing/wrong keys, restore validation, atomic
+  save rejection, reset interruption, active-worker exclusion, encrypted archive
+  roundtrip, dashboard rendering and credential persistence in a new process.
+
+Operator steps and hosting handoff: [docs/CREDENTIAL_RECOVERY.md](docs/CREDENTIAL_RECOVERY.md).
+This change neither hosts the bot nor proves Telegram/ExtraPe credentials valid.
+
+Verification: 307 offline tests passed on Python 3.13.4; one existing tar extraction
+deprecation warning remains in the unrelated restore harness. After removing
+unused legacy setup helpers, 19 focused key/recovery tests passed again and
+`git diff --check` passed. The owner's authorized local reset completed: integrity
+`ok`, zero saved credentials/channels/private sessions, publishing `OFF`, both
+master keys 64 characters and diagnostic state `ready`. No provider message was
+sent; dashboard login and provider reauthorization still require owner input.
 
 ## 02 October 2026: Production Readiness & Hosting Implementation
 

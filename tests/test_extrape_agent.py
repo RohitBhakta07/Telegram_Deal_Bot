@@ -8,6 +8,27 @@ import pytest
 from userbot import extrape_agent
 
 
+def test_missing_credentials_are_recorded_without_values(monkeypatch, caplog):
+    import threading
+    monkeypatch.setattr(extrape_agent, '_session_lock', threading.Lock())
+    monkeypatch.setattr(extrape_agent.config, '_load_secret', lambda key: '')
+    original = 'https://www.flipkart.com/private-product'
+    with caplog.at_level('INFO', logger='dealbuddy'):
+        assert asyncio.run(extrape_agent._run_async(original)) == original
+    assert 'API_ID/API_HASH missing' in caplog.text
+    assert original not in caplog.text
+
+
+def test_unauthorized_session_is_recorded_without_provider_details(caplog):
+    class UnauthorizedClient:
+        async def is_user_authorized(self):
+            return False
+    with caplog.at_level('INFO', logger='dealbuddy'):
+        asyncio.run(extrape_agent._get_extrape_link(UnauthorizedClient(), 'https://www.flipkart.com/private'))
+    assert 'NOT authorized' in caplog.text
+    assert 'https://' not in caplog.text
+
+
 def test_get_sync_link_fallback(monkeypatch):
     """When Telethon is unavailable, should return original link."""
     monkeypatch.setattr(extrape_agent, 'TelegramClient', None)

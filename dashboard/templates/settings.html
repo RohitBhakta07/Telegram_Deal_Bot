@@ -2,7 +2,16 @@
 {% block title %}System Settings{% endblock %}
 
 {% block content %}
-<div class="flex-1 overflow-y-auto p-8">
+{% if encryption_status and encryption_status.state != 'ready' %}
+<div role="alert" class="p-4 border rounded-xl text-red-400">
+    <strong>Credential recovery required — publishing is blocked.</strong>
+    <p>{{ encryption_status.message }}</p>
+    <p>On the host, run <code>python scripts/credential_setup.py status</code>.
+    Restore the original key, or use the explicit backed-up reset if starting fresh.
+    Never paste master keys into this page or chat. Reload after recovery.</p>
+</div>
+{% endif %}
+<div class="page-section">
     <div class="max-w-4xl mx-auto space-y-8">
 
         {% with messages = get_flashed_messages(with_categories=true) %}
@@ -17,10 +26,10 @@
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
             <section
-                class="bg-white dark:bg-[#162128] rounded-2xl p-6 border border-slate-200 dark:border-slate-800 shadow-sm">
-                <div class="flex items-center gap-2 mb-6 border-b border-slate-100 dark:border-slate-800 pb-4">
-                    <span class="material-symbols-outlined text-primary">api</span>
-                    <h3 class="text-xl font-bold text-slate-900 dark:text-white">Telegram API Configuration</h3>
+                class="bg-white  rounded-2xl p-6 border border-slate-200  shadow-sm">
+                <div class="flex items-center gap-2 mb-6 border-b border-slate-100  pb-4">
+                    <svg class="icon text-primary" aria-hidden="true"><use href="#i-api"/></svg>
+                    <h3 class="text-xl font-bold text-slate-900 ">Telegram API Configuration</h3>
                 </div>
                 <div class="space-y-5">
                     <div>
@@ -34,7 +43,7 @@
                             {% endif %}
                         </div>
                         <input name="bot_token" value=""
-                            class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 font-mono text-sm outline-none"
+                            class="w-full bg-slate-50  border border-slate-200  rounded-xl p-3 font-mono text-sm outline-none"
                             type="password" autocomplete="new-password"
                             placeholder="{{ 'Configured — leave blank to keep' if secret_status.get('BOT_TOKEN') else 'Enter bot token' }}">
                     </div>
@@ -50,7 +59,7 @@
                                 {% endif %}
                             </div>
                             <input name="api_id" value=""
-                                class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 font-mono text-sm outline-none"
+                                class="w-full bg-slate-50  border border-slate-200  rounded-xl p-3 font-mono text-sm outline-none"
                                 type="password" autocomplete="new-password"
                                 placeholder="{{ 'Configured — leave blank to keep' if secret_status.get('API_ID') else 'Enter API ID' }}">
                         </div>
@@ -65,7 +74,7 @@
                                 {% endif %}
                             </div>
                             <input name="api_hash" value=""
-                                class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 font-mono text-sm outline-none"
+                                class="w-full bg-slate-50  border border-slate-200  rounded-xl p-3 font-mono text-sm outline-none"
                                 type="password" autocomplete="new-password"
                                 placeholder="{{ 'Configured — leave blank to keep' if secret_status.get('API_HASH') else 'Enter API hash' }}">
                         </div>
@@ -74,23 +83,23 @@
             </section>
 
             <section
-                class="bg-white dark:bg-[#162128] rounded-2xl p-6 border border-slate-200 dark:border-slate-800 shadow-sm">
-                <div class="flex items-center gap-2 mb-6 border-b border-slate-100 dark:border-slate-800 pb-4">
-                    <span class="material-symbols-outlined text-orange-500">payments</span>
-                    <h3 class="text-xl font-bold text-slate-900 dark:text-white">ExtraPe Affiliate Settings</h3>
+                class="bg-white  rounded-2xl p-6 border border-slate-200  shadow-sm">
+                <div class="flex items-center gap-2 mb-6 border-b border-slate-100  pb-4">
+                    <svg class="icon text-orange-500" aria-hidden="true"><use href="#i-payments"/></svg>
+                    <h3 class="text-xl font-bold text-slate-900 ">ExtraPe Affiliate Settings</h3>
                 </div>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
                     <div>
                         <label class="text-sm font-semibold text-slate-500 mb-2 block">Affiliate ID (affid)</label>
                         <input name="extrape_affid" value=""
-                            class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 font-mono text-sm outline-none focus:border-orange-500"
+                            class="w-full bg-slate-50  border border-slate-200  rounded-xl p-3 font-mono text-sm outline-none focus:border-orange-500"
                             type="password" autocomplete="new-password"
                             placeholder="{{ 'Configured — leave blank to keep' if secret_status.get('EXTRAPE_AFFID') else 'Enter affiliate ID' }}">
                     </div>
                     <div>
                         <label class="text-sm font-semibold text-slate-500 mb-2 block">Sub ID (affExtParam1)</label>
                         <input name="extrape_param1" value=""
-                            class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 font-mono text-sm outline-none focus:border-orange-500"
+                            class="w-full bg-slate-50  border border-slate-200  rounded-xl p-3 font-mono text-sm outline-none focus:border-orange-500"
                             type="password" autocomplete="new-password"
                             placeholder="{{ 'Configured — leave blank to keep' if secret_status.get('EXTRAPE_PARAM1') else 'Enter Sub ID' }}">
                     </div>
@@ -98,10 +107,10 @@
             </section>
 
             <section
-                class="bg-white dark:bg-[#162128] rounded-2xl p-6 border border-emerald-500/30 shadow-[0_0_15px_rgba(16,185,129,0.05)]">
-                <div class="flex items-center gap-2 mb-6 border-b border-slate-100 dark:border-slate-800 pb-4">
-                    <span class="material-symbols-outlined text-emerald-500">speed</span>
-                    <h3 class="text-xl font-bold text-slate-900 dark:text-white">Bot Speed & Timing Controls</h3>
+                class="bg-white  rounded-2xl p-6 border border-emerald-500/30 shadow-[0_0_15px_rgba(16,185,129,0.05)]">
+                <div class="flex items-center gap-2 mb-6 border-b border-slate-100  pb-4">
+                    <svg class="icon text-emerald-500" aria-hidden="true"><use href="#i-speed"/></svg>
+                    <h3 class="text-xl font-bold text-slate-900 ">Bot Speed & Timing Controls</h3>
                 </div>
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -111,7 +120,7 @@
                         <label class="text-sm font-semibold text-slate-500">Flash Check Interval (Minutes)</label>
                         <p class="text-xs text-slate-400 mb-1">How often the Ninja sniper wakes up.</p>
                         <input name="flash_interval" value="{{ flash_interval }}"
-                            class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 font-bold text-emerald-500 outline-none"
+                            class="w-full bg-slate-50  border border-slate-200  rounded-xl p-3 font-bold text-emerald-500 outline-none"
                             type="number" min="1">
                     </div>
 
@@ -119,7 +128,7 @@
                         <label class="text-sm font-semibold text-slate-500">Short Break (Minutes)</label>
                         <p class="text-xs text-slate-400 mb-1">Sleep time after normal deal rounds.</p>
                         <input name="round_wait" value="{{ round_wait }}"
-                            class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 font-bold text-emerald-500 outline-none"
+                            class="w-full bg-slate-50  border border-slate-200  rounded-xl p-3 font-bold text-emerald-500 outline-none"
                             type="number" min="1">
                     </div>
 
@@ -127,7 +136,7 @@
                         <label class="text-sm font-semibold text-slate-500">Long Sleep Cycle (Minutes)</label>
                         <p class="text-xs text-slate-400 mb-1">Big break after 4 complete rounds to avoid detection.</p>
                         <input name="long_sleep" value="{{ long_sleep }}"
-                            class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 font-bold text-emerald-500 outline-none"
+                            class="w-full bg-slate-50  border border-slate-200  rounded-xl p-3 font-bold text-emerald-500 outline-none"
                             type="number" min="1">
                     </div>
 
@@ -135,24 +144,24 @@
                         <label class="text-sm font-semibold text-slate-500">Keywords Per Round</label>
                         <p class="text-xs text-slate-400 mb-1">Ek round mein kitne keywords ek saath scrape hone chahiye (1-10). Zyada = zyada deals per round.</p>
                         <input name="keywords_per_round" value="{{ keywords_per_round }}"
-                            class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 font-bold text-violet-500 outline-none focus:border-violet-500"
+                            class="w-full bg-slate-50  border border-slate-200  rounded-xl p-3 font-bold text-violet-500 outline-none focus:border-violet-500"
                             type="number" min="1" max="10">
                     </div>
                 </div>
             </section>
 
             <section
-                class="bg-white dark:bg-[#162128] rounded-2xl p-6 border border-violet-500/30 shadow-sm">
-                <div class="flex items-center gap-2 mb-6 border-b border-slate-100 dark:border-slate-800 pb-4">
-                    <span class="material-symbols-outlined text-violet-500">forum</span>
-                    <h3 class="text-xl font-bold text-slate-900 dark:text-white">Telegram Post Format</h3>
+                class="bg-white  rounded-2xl p-6 border border-violet-500/30 shadow-sm">
+                <div class="flex items-center gap-2 mb-6 border-b border-slate-100  pb-4">
+                    <svg class="icon text-violet-500" aria-hidden="true"><use href="#i-forum"/></svg>
+                    <h3 class="text-xl font-bold text-slate-900 ">Telegram Post Format</h3>
                 </div>
                 <p class="text-xs text-slate-400 mb-4">Default for normal bot posts. Per-category override on Categories page.</p>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div class="flex flex-col gap-2">
                         <label class="text-sm font-semibold text-slate-500">Main format (regular deals)</label>
                         <select name="default_post_format"
-                            class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 outline-none">
+                            class="w-full bg-slate-50  border border-slate-200  rounded-xl p-3 outline-none">
                             <option value="hot_deal" {% if default_post_format=='hot_deal' %}selected{% endif %}>Format 1 — HOT DEAL (Verified + Rating)</option>
                             <option value="mega_loot" {% if default_post_format=='mega_loot' %}selected{% endif %}>Format 2 — MEGA LOOT (Urgent)</option>
                         </select>
@@ -160,7 +169,7 @@
                     <div class="flex flex-col gap-2">
                         <label class="text-sm font-semibold text-slate-500">Flash sniper format</label>
                         <select name="flash_post_format"
-                            class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 outline-none">
+                            class="w-full bg-slate-50  border border-slate-200  rounded-xl p-3 outline-none">
                             <option value="mega_loot" {% if flash_post_format=='mega_loot' %}selected{% endif %}>Format 2 — MEGA LOOT (recommended)</option>
                             <option value="hot_deal" {% if flash_post_format=='hot_deal' %}selected{% endif %}>Format 1 — HOT DEAL</option>
                         </select>
@@ -169,10 +178,10 @@
             </section>
 
             <section
-                class="bg-white dark:bg-[#162128] rounded-2xl p-6 border border-amber-500/30 shadow-sm">
-                <div class="flex items-center gap-2 mb-4 border-b border-slate-100 dark:border-slate-800 pb-4">
-                    <span class="material-symbols-outlined text-amber-500">photo_camera</span>
-                    <h3 class="text-xl font-bold text-slate-900 dark:text-white">Price Tag Screenshot</h3>
+                class="bg-white  rounded-2xl p-6 border border-amber-500/30 shadow-sm">
+                <div class="flex items-center gap-2 mb-4 border-b border-slate-100  pb-4">
+                    <svg class="icon text-amber-500" aria-hidden="true"><use href="#i-photo_camera"/></svg>
+                    <h3 class="text-xl font-bold text-slate-900 ">Price Tag Screenshot</h3>
                 </div>
                 <p class="text-xs text-slate-400 mb-4">
                     Professional mode mein har deal <b>exactly 2 matching photos</b> ke album mein jayegi:
@@ -182,25 +191,25 @@
                 <div class="flex flex-col gap-2 max-w-md">
                     <label class="text-sm font-semibold text-slate-500">Two-photo professional album</label>
                     <input type="hidden" name="price_screenshot" value="ON">
-                    <div class="w-full bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-800 rounded-xl p-3 font-semibold text-emerald-700 dark:text-emerald-300">
+                    <div class="w-full bg-emerald-50  border border-emerald-300  rounded-xl p-3 font-semibold text-emerald-700 ">
                         ALWAYS ON — Product + live price proof
                     </div>
                 </div>
             </section>
 
             <section
-                class="bg-white dark:bg-[#162128] rounded-2xl p-6 border border-violet-500/30 shadow-[0_0_15px_rgba(139,92,246,0.05)]">
-                <div class="flex items-center gap-2 mb-6 border-b border-slate-100 dark:border-slate-800 pb-4">
-                    <span class="material-symbols-outlined text-violet-500">layers</span>
-                    <h3 class="text-xl font-bold text-slate-900 dark:text-white">V2 Parallel Scraper & Priority Queue</h3>
+                class="bg-white  rounded-2xl p-6 border border-violet-500/30 shadow-[0_0_15px_rgba(139,92,246,0.05)]">
+                <div class="flex items-center gap-2 mb-6 border-b border-slate-100  pb-4">
+                    <svg class="icon text-violet-500" aria-hidden="true"><use href="#i-layers"/></svg>
+                    <h3 class="text-xl font-bold text-slate-900 ">V2 Parallel Scraper & Priority Queue</h3>
                 </div>
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div class="flex flex-col gap-2">
-                        <label class="text-sm font-semibold text-slate-500">Minimum Buyers Count (deep check)</label>
-                        <p class="text-xs text-slate-400 mb-1">Product page visit karke extract kiya hua min ratings/buyers count (default: 1000).</p>
+                        <label class="text-sm font-semibold text-slate-500">Minimum Ratings Count (deep check)</label>
+                        <p class="text-xs text-slate-400 mb-1">Product page visit karke extract kiya hua min ratings/ratings count (default: 1000).</p>
                         <input name="min_buyers_count" value="{{ min_buyers_count }}"
-                            class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 font-bold text-violet-500 outline-none"
+                            class="w-full bg-slate-50  border border-slate-200  rounded-xl p-3 font-bold text-violet-500 outline-none"
                             type="number" min="0">
                     </div>
 
@@ -208,7 +217,7 @@
                         <label class="text-sm font-semibold text-slate-500">Max Scrape Pages per Keyword</label>
                         <p class="text-xs text-slate-400 mb-1">Agar criteria wali deal na mile, toh keyword ke maximum kitne pages check kare (default: 3).</p>
                         <input name="max_scrape_pages" value="{{ max_scrape_pages }}"
-                            class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 font-bold text-violet-500 outline-none"
+                            class="w-full bg-slate-50  border border-slate-200  rounded-xl p-3 font-bold text-violet-500 outline-none"
                             type="number" min="1" max="5">
                     </div>
 
@@ -216,7 +225,7 @@
                         <label class="text-sm font-semibold text-slate-500">Parallel Workers (MAX_WORKERS)</label>
                         <p class="text-xs text-slate-400 mb-1">Ek saath kitne keywords parallel scrape hon (default: 2). CPU/RAM ke anusaar badhayein.</p>
                         <input name="max_workers" value="{{ max_workers }}"
-                            class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 font-bold text-violet-500 outline-none"
+                            class="w-full bg-slate-50  border border-slate-200  rounded-xl p-3 font-bold text-violet-500 outline-none"
                             type="number" min="1" max="6">
                     </div>
 
@@ -224,62 +233,62 @@
                         <label class="text-sm font-semibold text-slate-500">Queue Delay Post (Seconds)</label>
                         <p class="text-xs text-slate-400 mb-1">Queue se uthakar Telegram par post karne ke beech ka break (default: 15). Telegram spam safety.</p>
                         <input name="queue_delay_post" value="{{ queue_delay_post }}"
-                            class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 font-bold text-violet-500 outline-none"
+                            class="w-full bg-slate-50  border border-slate-200  rounded-xl p-3 font-bold text-violet-500 outline-none"
                             type="number" min="1">
                     </div>
 
                     <div class="flex flex-col gap-2 md:col-span-2">
-                        <label class="text-sm font-semibold text-slate-500">Allow Missing Buyers</label>
-                        <p class="text-xs text-slate-400 mb-1">Agar kisi naye/unrated product par buyers count (ratings) na mile, toh kya use allow karna hai?</p>
+                        <label class="text-sm font-semibold text-slate-500">Allow Missing Ratings Count</label>
+                        <p class="text-xs text-slate-400 mb-1">Agar kisi naye/unrated product par ratings count na mile, toh kya use allow karna hai?</p>
                         <select name="allow_missing_buyers"
-                            class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 outline-none focus:border-violet-500">
-                            <option value="OFF" {% if allow_missing_buyers != 'ON' %}selected{% endif %}>OFF — Skip product if buyers count is missing (recommended)</option>
-                            <option value="ON" {% if allow_missing_buyers == 'ON' %}selected{% endif %}>ON — Accept product if buyers count is missing</option>
+                            class="w-full bg-slate-50  border border-slate-200  rounded-xl p-3 outline-none focus:border-violet-500">
+                            <option value="OFF" {% if allow_missing_buyers != 'ON' %}selected{% endif %}>OFF — Skip product if ratings count is missing (recommended)</option>
+                            <option value="ON" {% if allow_missing_buyers == 'ON' %}selected{% endif %}>ON — Accept product if ratings count is missing</option>
                         </select>
                     </div>
                 </div>
             </section>
 
-            <div class="flex justify-end pt-4">
+            <div class="save-bar flex justify-end">
                 <button type="submit"
                     class="gradient-accent text-white font-bold py-3 px-8 rounded-xl flex items-center gap-2 shadow-lg shadow-primary/20 hover:scale-[1.02] transition-all">
-                    <span class="material-symbols-outlined">save</span>
+                    <svg class="icon" aria-hidden="true"><use href="#i-save"/></svg>
                     Save All Settings
                 </button>
             </div>
         </form>
 
-        <!-- 🔒 Security Settings (Change Password) -->
-        <section class="bg-white dark:bg-[#162128] rounded-2xl p-6 border border-slate-200 dark:border-slate-800 shadow-sm mt-8">
-            <div class="flex items-center gap-2 mb-6 border-b border-slate-100 dark:border-slate-800 pb-4">
-                <span class="material-symbols-outlined text-rose-500">lock_reset</span>
-                <h3 class="text-xl font-bold text-slate-900 dark:text-white">Security & Password</h3>
+        <!--  Security Settings (Change Password) -->
+        <section class="bg-white  rounded-2xl p-6 border border-slate-200  shadow-sm mt-8">
+            <div class="flex items-center gap-2 mb-6 border-b border-slate-100  pb-4">
+                <svg class="icon text-rose-500" aria-hidden="true"><use href="#i-lock_reset"/></svg>
+                <h3 class="text-xl font-bold text-slate-900 ">Security & Password</h3>
             </div>
             
             <form id="password-form" class="grid grid-cols-1 md:grid-cols-2 gap-5">
                 <div>
                     <label class="text-sm font-semibold text-slate-500 mb-2 block">Old Password</label>
                     <input name="old_password" id="old_password" required
-                        class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 font-mono text-sm outline-none focus:border-rose-500"
+                        class="w-full bg-slate-50  border border-slate-200  rounded-xl p-3 font-mono text-sm outline-none focus:border-rose-500"
                         type="password" placeholder="Enter current password">
                 </div>
                 <div>
                     <label class="text-sm font-semibold text-slate-500 mb-2 block">New Password</label>
                     <input name="new_password" id="new_password" required minlength="4"
-                        class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 font-mono text-sm outline-none focus:border-rose-500"
+                        class="w-full bg-slate-50  border border-slate-200  rounded-xl p-3 font-mono text-sm outline-none focus:border-rose-500"
                         type="password" placeholder="Enter new password">
                 </div>
                 
                 <div class="md:col-span-2 flex justify-end mt-2">
                     <button type="submit"
                         class="bg-rose-500 hover:bg-rose-600 text-white font-bold py-2.5 px-6 rounded-xl flex items-center gap-2 shadow-lg shadow-rose-500/20 transition-all">
-                        <span class="material-symbols-outlined text-sm">key</span>
+                        <svg class="icon text-sm" aria-hidden="true"><use href="#i-key"/></svg>
                         Update Password
                     </button>
                 </div>
             </form>
             
-            <div id="password-msg" class="hidden mt-4 p-3 rounded-xl text-sm font-medium"></div>
+            <div id="password-msg" role="status" aria-live="polite" class="hidden mt-4 p-3 rounded-xl text-sm font-medium"></div>
         </section>
 
     </div>
@@ -310,11 +319,11 @@ document.getElementById('password-form').addEventListener('submit', async functi
         
         if (data.status === 'success') {
             msgBox.classList.add('bg-emerald-500/10', 'text-emerald-500');
-            msgBox.innerHTML = `<span class="material-symbols-outlined align-middle mr-1 text-sm">check_circle</span> ${data.message}`;
+            msgBox.innerHTML = `<svg class="icon align-middle mr-1 text-sm" aria-hidden="true"><use href="#i-check_circle"/></svg> ${data.message}`;
             this.reset();
         } else {
             msgBox.classList.add('bg-rose-500/10', 'text-rose-500');
-            msgBox.innerHTML = `<span class="material-symbols-outlined align-middle mr-1 text-sm">error</span> ${data.message}`;
+            msgBox.innerHTML = `<svg class="icon align-middle mr-1 text-sm" aria-hidden="true"><use href="#i-error"/></svg> ${data.message}`;
         }
     } catch (err) {
         msgBox.classList.remove('hidden');

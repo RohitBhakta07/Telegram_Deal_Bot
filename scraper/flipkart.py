@@ -531,11 +531,13 @@ def deep_check_product_data(product_url, context):
                 pass
 
 
-def scrape_keyword_full(keyword, settings, deal_queue, skip_link_fn=None):
+def scrape_keyword_detailed(keyword, settings, deal_queue, skip_link_fn=None):
     """
-    Full keyword scraper: search → score → deep check → push to queue.
+    Detailed keyword scraper: search → score → deep check → push to queue.
+    Returns typed SearchResult with status: success | partial | failed.
     """
     from analyzer.deal_selector import score_deal
+    from analyzer.search_models import SearchResult
 
     min_discount = settings.get('min_discount', 60)
     min_buyers = settings.get('min_buyers_count', 1000)
@@ -548,7 +550,23 @@ def scrape_keyword_full(keyword, settings, deal_queue, skip_link_fn=None):
     checked_links = set()
     enqueued_ids = set()
 
-    context = new_context()
+    pages_attempted = 0
+    pages_succeeded = 0
+    last_error_code = None
+
+    try:
+        context = new_context()
+    except Exception as e:
+        print(f"  [{keyword}] Browser init error: {e}")
+        return SearchResult(
+            status="failed",
+            pages_attempted=0,
+            pages_succeeded=0,
+            qualified_count=0,
+            enqueued_count=0,
+            error_code="browser_init_failed",
+        )
+
     try:
         context.route("**/*.{png,jpg,jpeg,webp,svg,gif,css,woff2}",
                       lambda route: route.abort())
@@ -563,13 +581,28 @@ def scrape_keyword_full(keyword, settings, deal_queue, skip_link_fn=None):
 
             search_page = None
             raw_deals = []
+            page_error = None
+            pages_attempted += 1
 
             try:
                 search_page = context.new_page()
                 search_page.goto(search_url, timeout=40000, wait_until="domcontentloaded")
                 raw_deals = scrape_search_page(search_page, min_discount,
                                                 checked_links, skip_link_fn)
+                # Verify page parsed vs blocked/captcha
+                try:
+                    content = search_page.content().lower()
+                    if "captcha" in content or "robot" in content or "blocked" in content:
+                        page_error = "captcha_or_blocked"
+                        last_error_code = page_error
+                except Exception:
+                    pass
+
+                if not page_error:
+                    pages_succeeded += 1
             except Exception as e:
+                page_error = type(e).__name__
+                last_error_code = page_error
                 print(f"  [{keyword}] Page {page_num} error: {e}")
             finally:
                 if search_page:
@@ -653,9 +686,8 @@ def scrape_keyword_full(keyword, settings, deal_queue, skip_link_fn=None):
 
         if not qualified_deals:
             print(f"  [{keyword}] No qualifying deals found.")
-            return 0
-
-        print(f"\n  [{keyword}] {len(qualified_deals)} deals qualified!")
+        else:
+            print(f"\n  [{keyword}] {len(qualified_deals)} deals qualified!")
 
         for item in qualified_deals:
             deal = item['deal']
@@ -680,14 +712,15 @@ def scrape_keyword_full(keyword, settings, deal_queue, skip_link_fn=None):
             }
             try:
                 deal_queue.put_nowait((priority, time.time(), queue_item))
+                enqueued_ids.add(id(item))
+                print(f"  [{keyword}] Queued: {deal.get('title','')[:30]}... (Priority={priority})")
             except queue_module.Full:
                 print(f"  [{keyword}] Queue full; deal held back.")
                 continue
-            enqueued_ids.add(id(item))
-            print(f"  [{keyword}] Queued: {deal.get('title','')[:30]}... (Priority={priority})")
 
     except Exception as e:
         print(f"  [{keyword}] CRITICAL ERROR: {e}")
+        last_error_code = type(e).__name__
     finally:
         # Ownership passes to the consumer only after a successful enqueue.
         for item in qualified_deals:
@@ -698,4 +731,27 @@ def scrape_keyword_full(keyword, settings, deal_queue, skip_link_fn=None):
         except Exception:
             pass
 
-    return len(enqueued_ids)
+    # Status determination:
+    if pages_attempted == 0:
+        status = "failed"
+    elif pages_succeeded == pages_attempted:
+        status = "success"
+    elif pages_succeeded > 0:
+        status = "partial"
+    else:
+        status = "failed"
+
+    return SearchResult(
+        status=status,
+        pages_attempted=pages_attempted,
+        pages_succeeded=pages_succeeded,
+        qualified_count=len(qualified_deals),
+        enqueued_count=len(enqueued_ids),
+        error_code=last_error_code,
+    )
+
+
+def scrape_keyword_full(keyword, settings, deal_queue, skip_link_fn=None):
+    """Legacy integer-returning scraper wrapper for backwards compatibility."""
+    res = scrape_keyword_detailed(keyword, settings, deal_queue, skip_link_fn)
+    return res.enqueued_count

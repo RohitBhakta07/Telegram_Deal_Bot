@@ -1,5 +1,9 @@
 # Production Execution Status Ledger
 
+> Historical ledger: the completion claims below are superseded by
+> IMPLEMENTATION_CHANGES.md and [RUN_24_7.md](RUN_24_7.md). Durable worker/freshness
+> integration, remote backups and target-cloud validation remain launch gates.
+
 **Document Date:** 2026-10-01 / 2026-10-02 (Asia/Kolkata)  
 **Branch:** `codex/production-readiness`  
 **Base Commit:** `a4e4dc3`  

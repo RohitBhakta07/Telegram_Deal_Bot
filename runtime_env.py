@@ -63,22 +63,29 @@ def master_secret(name):
     """Read a local master key even if the process environment was not populated."""
     if name not in {"ENCRYPTION_KEY", "FLASK_SECRET_KEY"}:
         raise ValueError("Unsupported master secret")
-    private_value = dotenv_values(private_env_path()).get(name)
+    values = dotenv_values(private_env_path(), encoding="utf-8-sig", interpolate=False)
+    secret_file = os.environ.get(name + "_FILE") or values.get(name + "_FILE")
+    if secret_file:
+        try:
+            return Path(secret_file).expanduser().read_text(encoding="utf-8-sig").strip()
+        except (OSError, UnicodeError) as exc:
+            raise RuntimeError(f"Configured {name} secret file is unreadable; restore its mount.") from exc
+    private_value = values.get(name)
     if private_value is not None:
         return private_value.strip()
     process_value = os.environ.get(name)
     if process_value is not None:
         return process_value.strip()
-    return (dotenv_values(LEGACY_ENV_PATH).get(name) or "").strip()
+    return (dotenv_values(LEGACY_ENV_PATH, encoding="utf-8-sig", interpolate=False).get(name) or "").strip()
 
 
 def load_runtime_env():
     """Use the private file as the local source of truth, with repo .env as fallback."""
     private_path = private_env_path()
-    for key, value in dotenv_values(private_path).items():
+    for key, value in dotenv_values(private_path, encoding="utf-8-sig", interpolate=False).items():
         if value is not None:
             os.environ[key] = value
-    for key, value in dotenv_values(LEGACY_ENV_PATH).items():
+    for key, value in dotenv_values(LEGACY_ENV_PATH, encoding="utf-8-sig", interpolate=False).items():
         if value is not None and key not in os.environ:
             os.environ[key] = value
     return private_path

@@ -8,7 +8,7 @@ import sqlite3
 import time
 import uuid
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
 from database import db_manager
@@ -64,27 +64,77 @@ def extract_product_key(url: str) -> str:
         return f"raw:{url[:120]}"
 
 
-def is_product_delivered_or_active(product_key: str, channel_id: str) -> bool:
-    """Return True if product was already delivered to channel or is actively queued/processing."""
-    conn = db_manager._get_connection()
-    cur = conn.cursor()
+def is_product_delivered_to_channel(product_key: str, channel_id: str) -> bool:
+    """Return True if product was delivered to the channel in permanent receipts."""
+    try:
+        conn = db_manager._get_connection()
+        cur = conn.cursor()
+        ch_str = str(channel_id)
+        # 1. Direct match on canonical product_key
+        cur.execute(
+            "SELECT 1 FROM delivery_receipts WHERE product_key = ? AND channel_id = ?",
+            (product_key, ch_str)
+        )
+        if cur.fetchone():
+            return True
 
-    # 1. Check permanent delivery receipts
-    cur.execute(
-        "SELECT 1 FROM delivery_receipts WHERE product_key = ? AND channel_id = ?",
-        (product_key, str(channel_id))
-    )
-    if cur.fetchone():
+        # 2. Match legacy receipts where product_key was stored as a raw URL
+        cur.execute(
+            "SELECT product_key FROM delivery_receipts WHERE channel_id = ? AND (product_key LIKE 'http://%' OR product_key LIKE 'https://%')",
+            (ch_str,)
+        )
+        for (raw_url,) in cur.fetchall():
+            if extract_product_key(raw_url) == product_key:
+                return True
+
+        return False
+    except Exception as e:
+        logger.error(f"Error checking delivery receipts for {product_key}:{channel_id}: {e}")
+        # Missing or unreadable duplicate state must hold publication rather than assume 'not delivered'
         return True
 
-    # 2. Check active outbox jobs
-    cur.execute("""
-        SELECT 1 FROM jobs j
-        JOIN job_channels jc ON j.id = jc.job_id
-        WHERE j.product_key = ? AND jc.channel_id = ?
-        AND jc.state IN ('pending', 'attempting', 'processing', 'retry_wait', 'delivery_unknown')
-    """, (product_key, str(channel_id)))
-    return bool(cur.fetchone())
+
+def is_product_delivered_or_active(product_key: str, channel_id: str) -> bool:
+    """Return True if product was already delivered to channel or is actively queued/processing/claimed."""
+    try:
+        conn = db_manager._get_connection()
+        cur = conn.cursor()
+
+        # 1. Check permanent delivery receipts
+        cur.execute(
+            "SELECT 1 FROM delivery_receipts WHERE product_key = ? AND channel_id = ?",
+            (product_key, str(channel_id))
+        )
+        if cur.fetchone():
+            return True
+
+        # 2. Check active outbox jobs
+        cur.execute("""
+            SELECT 1 FROM jobs j
+            JOIN job_channels jc ON j.id = jc.job_id
+            WHERE j.product_key = ? AND jc.channel_id = ?
+            AND jc.state IN ('pending', 'attempting', 'processing', 'retry_wait', 'delivery_unknown')
+        """, (product_key, str(channel_id)))
+        if cur.fetchone():
+            return True
+
+        # 3. Check active publication claims
+        try:
+            cur.execute("""
+                SELECT 1 FROM publication_claims
+                WHERE product_key = ? AND channel_id = ?
+                AND state IN ('reserved', 'sending', 'delivery_unknown')
+            """, (product_key, str(channel_id)))
+            if cur.fetchone():
+                return True
+        except sqlite3.OperationalError:
+            pass
+
+        return False
+    except Exception as e:
+        logger.error(f"Error checking active duplicate state for {product_key}:{channel_id}: {e}")
+        # Missing or unreadable duplicate state must hold publication rather than assume 'not delivered'
+        return True
 
 
 def enqueue_job(
@@ -505,3 +555,287 @@ def cleanup_terminal_job_artifacts(max_age_seconds: float = 86400.0, *, now: Opt
             shutil.rmtree(job_folder, ignore_errors=True)
             cleaned += 1
     return cleaned
+
+
+# =========================================================================
+# ATOMIC PUBLICATION CLAIMS (PER-PRODUCT / PER-CHANNEL)
+# =========================================================================
+
+def _ensure_claims_table(conn: sqlite3.Connection):
+    """Ensure publication_claims table exists."""
+    cur = conn.cursor()
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS publication_claims (
+            product_key TEXT NOT NULL,
+            channel_id TEXT NOT NULL,
+            job_id TEXT NOT NULL,
+            state TEXT NOT NULL,
+            claimed_at REAL NOT NULL,
+            updated_at REAL NOT NULL,
+            last_error TEXT,
+            PRIMARY KEY (product_key, channel_id)
+        )
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_claims_job ON publication_claims(job_id)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_claims_state ON publication_claims(state)")
+
+
+def claim_channel(product_key: str, channel_id: str, job_id: str, now: Optional[float] = None) -> Tuple[bool, str]:
+    """Atomically claim a per-product/per-channel reservation.
+
+    Returns (True, status) if reservation acquired or held by self.
+    Returns (False, status) if already delivered or blocked by another job.
+    """
+    if now is None:
+        now = time.time()
+    conn = db_manager._get_connection()
+    _ensure_claims_table(conn)
+    cur = conn.cursor()
+    ch_str = str(channel_id)
+
+    # Receipt read and claim insertion share a write reservation. No other sender
+    # can finish, remove its claim, and leave a stale receipt read in between.
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        if is_product_delivered_to_channel(product_key, ch_str):
+            conn.commit()
+            return False, "already_delivered"
+        row = cur.execute("SELECT job_id,state FROM publication_claims WHERE product_key=? AND channel_id=?",
+                          (product_key, ch_str)).fetchone()
+        if row:
+            holder, state = row
+            conn.commit()
+            if state == "reserved" and holder == job_id:
+                return True, "already_reserved_by_self"
+            return False, {"sending": "blocked_sending", "delivery_unknown": "blocked_unknown"}.get(state, "blocked_reserved")
+        cur.execute("INSERT INTO publication_claims(product_key,channel_id,job_id,state,claimed_at,updated_at) VALUES(?,?,?,'reserved',?,?)",
+                    (product_key, ch_str, job_id, now, now))
+        conn.commit()
+        return True, "claimed"
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def mark_claim_sending(product_key: str, channel_id: str, job_id: str, now: Optional[float] = None) -> bool:
+    """Transition claim from reserved to sending right before network call."""
+    if now is None:
+        now = time.time()
+    conn = db_manager._get_connection()
+    _ensure_claims_table(conn)
+    cur = conn.cursor()
+    cur.execute("""
+        UPDATE publication_claims
+        SET state = 'sending', updated_at = ?
+        WHERE product_key = ? AND channel_id = ? AND job_id = ? AND state = 'reserved'
+    """, (now, product_key, str(channel_id), job_id))
+    conn.commit()
+    return cur.rowcount > 0
+
+
+def complete_claim_delivered(
+    product_key: str,
+    channel_id: str,
+    job_id: str,
+    message_ids: List[int],
+    media_group_id: Optional[str] = None,
+    original_link: Optional[str] = None,
+    now: Optional[float] = None,
+) -> None:
+    """Record permanent verified receipt and clear active claim."""
+    if now is None:
+        now = time.time()
+    conn = db_manager._get_connection()
+    _ensure_claims_table(conn)
+    cur = conn.cursor()
+    ch_str = str(channel_id)
+    msg_ids_json = json.dumps(list(message_ids))
+
+    try:
+        cur.execute("""
+            INSERT INTO delivery_receipts (
+                product_key, channel_id, job_id, delivered_at, message_ids, media_group_id, evidence_kind
+            ) VALUES (?, ?, ?, ?, ?, ?, 'telegram_verified')
+            ON CONFLICT(product_key, channel_id) DO UPDATE SET
+                delivered_at = excluded.delivered_at,
+                message_ids = excluded.message_ids,
+                media_group_id = excluded.media_group_id
+        """, (product_key, ch_str, job_id, now, msg_ids_json, media_group_id))
+
+        if original_link:
+            cur.execute("""
+                INSERT OR IGNORE INTO channel_deliveries (original_link, channel_id)
+                VALUES (?, ?)
+            """, (original_link, ch_str))
+
+        cur.execute("""
+            DELETE FROM publication_claims
+            WHERE product_key = ? AND channel_id = ?
+        """, (product_key, ch_str))
+
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def release_claim_failed(
+    product_key: str,
+    channel_id: str,
+    job_id: str,
+    error: Optional[str] = None,
+) -> None:
+    """Known failure releases the claim for controlled retry."""
+    conn = db_manager._get_connection()
+    _ensure_claims_table(conn)
+    cur = conn.cursor()
+    cur.execute("""
+        DELETE FROM publication_claims
+        WHERE product_key = ? AND channel_id = ? AND job_id = ?
+    """, (product_key, str(channel_id), job_id))
+    conn.commit()
+
+
+def mark_claim_unknown(
+    product_key: str,
+    channel_id: str,
+    job_id: str,
+    error: str,
+    actor: str = "system",
+    now: Optional[float] = None,
+) -> None:
+    """Mark claim as ambiguous/delivery_unknown requiring operator reconciliation."""
+    if now is None:
+        now = time.time()
+    conn = db_manager._get_connection()
+    _ensure_claims_table(conn)
+    cur = conn.cursor()
+    ch_str = str(channel_id)
+
+    cur.execute("""
+        INSERT INTO publication_claims (
+            product_key, channel_id, job_id, state, claimed_at, updated_at, last_error
+        ) VALUES (?, ?, ?, 'delivery_unknown', ?, ?, ?)
+        ON CONFLICT(product_key, channel_id) DO UPDATE SET
+            state = 'delivery_unknown',
+            updated_at = excluded.updated_at,
+            last_error = excluded.last_error
+    """, (product_key, ch_str, job_id, now, now, error))
+
+    cur.execute("""
+        INSERT INTO audit_events (timestamp, admin_identity, action, entity_id, sanitized_reason)
+        VALUES (?, ?, 'CLAIM_UNKNOWN', ?, ?)
+    """, (now, actor, f"{product_key}:{ch_str}", error))
+
+    conn.commit()
+
+
+def recover_interrupted_claims(now: Optional[float] = None) -> int:
+    """On bot restart, release un-sent 'reserved' claims and transition 'sending' claims to 'delivery_unknown'."""
+    if now is None:
+        now = time.time()
+    conn = db_manager._get_connection()
+    _ensure_claims_table(conn)
+    cur = conn.cursor()
+
+    # 1. Clearly un-sent 'reserved' claims can be safely released for fresh scheduling
+    cur.execute("DELETE FROM publication_claims WHERE state = 'reserved'")
+    released = cur.rowcount
+
+    # 2. In-flight 'sending' claims are ambiguous; transition to delivery_unknown
+    cur.execute("""
+        UPDATE publication_claims
+        SET state = 'delivery_unknown',
+            updated_at = ?,
+            last_error = 'Interrupted during send attempt'
+        WHERE state = 'sending'
+    """, (now,))
+    marked_unknown = cur.rowcount
+
+    conn.commit()
+    total_recovered = released + marked_unknown
+    if total_recovered > 0:
+        logger.info(f"Claims recovery: released {released} un-sent reservations, marked {marked_unknown} in-flight claims as unknown.")
+    return total_recovered
+
+
+def resolve_claim(
+    product_key: str,
+    channel_id: str,
+    action: str,
+    reason: str,
+    actor: str,
+    now: Optional[float] = None,
+) -> bool:
+    """Operator action to reconcile ambiguous claim: 'confirm_delivered', 'release_retry', or 'suppress'."""
+    if now is None:
+        now = time.time()
+    valid_actions = {"confirm_delivered", "release_retry", "suppress"}
+    if action not in valid_actions:
+        raise ValueError(f"Invalid claim resolution action {action!r}. Must be one of {valid_actions}")
+
+    conn = db_manager._get_connection()
+    _ensure_claims_table(conn)
+    cur = conn.cursor()
+    ch_str = str(channel_id)
+
+    try:
+        if action == "confirm_delivered":
+            cur.execute("""
+                INSERT INTO delivery_receipts (
+                    product_key, channel_id, job_id, delivered_at, message_ids, media_group_id, evidence_kind
+                ) VALUES (?, ?, 'operator_reconciled', ?, '[]', NULL, 'operator_verified')
+                ON CONFLICT(product_key, channel_id) DO UPDATE SET
+                    delivered_at = excluded.delivered_at,
+                    evidence_kind = 'operator_verified'
+            """, (product_key, ch_str, now))
+            cur.execute("DELETE FROM publication_claims WHERE product_key = ? AND channel_id = ?", (product_key, ch_str))
+
+        elif action == "suppress":
+            cur.execute("""
+                INSERT INTO delivery_receipts (
+                    product_key, channel_id, job_id, delivered_at, message_ids, media_group_id, evidence_kind
+                ) VALUES (?, ?, 'operator_suppressed', ?, '[]', NULL, 'operator_suppressed')
+                ON CONFLICT(product_key, channel_id) DO UPDATE SET
+                    evidence_kind = 'operator_suppressed'
+            """, (product_key, ch_str, now))
+            cur.execute("DELETE FROM publication_claims WHERE product_key = ? AND channel_id = ?", (product_key, ch_str))
+
+        elif action == "release_retry":
+            cur.execute("DELETE FROM publication_claims WHERE product_key = ? AND channel_id = ?", (product_key, ch_str))
+
+        cur.execute("""
+            INSERT INTO audit_events (timestamp, admin_identity, action, entity_id, sanitized_reason)
+            VALUES (?, ?, ?, ?, ?)
+        """, (now, actor, f"CLAIM_RESOLVE_{action.upper()}", f"{product_key}:{ch_str}", reason))
+
+        conn.commit()
+        return True
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def get_unresolved_claims() -> List[Dict[str, Any]]:
+    """Retrieve all claims currently in delivery_unknown state for operator reconciliation."""
+    conn = db_manager._get_connection()
+    _ensure_claims_table(conn)
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT product_key, channel_id, job_id, state, claimed_at, updated_at, last_error
+        FROM publication_claims
+        WHERE state = 'delivery_unknown'
+        ORDER BY updated_at DESC
+    """)
+    return [
+        {
+            "product_key": r[0],
+            "channel_id": r[1],
+            "job_id": r[2],
+            "state": r[3],
+            "claimed_at": r[4],
+            "updated_at": r[5],
+            "last_error": r[6],
+        }
+        for r in cur.fetchall()
+    ]

@@ -46,3 +46,6 @@
 **/*.egg-info
 **/.vscode
 **/.idea
+
+**/node_modules
+/tools/dashboard

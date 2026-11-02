@@ -1,248 +1,67 @@
 {% extends 'base.html' %}
-
-{% block title %}Categories & Keywords{% endblock %}
-
+{% block title %}Category Tree & Search Trends{% endblock %}
 {% block content %}
-<div class="flex-1 overflow-y-auto p-8">
-    <div class="max-w-6xl mx-auto space-y-8">
-
-        <section
-            class="bg-white dark:bg-[#162128] rounded-2xl p-6 border border-slate-200 dark:border-slate-800 shadow-xl shadow-black/5">
-            <div class="flex items-center gap-2 mb-6">
-                <span class="material-symbols-outlined text-primary">add_box</span>
-                <h3 class="text-xl font-bold text-slate-900 dark:text-white">Add New Category</h3>
-            </div>
-
-            <form action="/add_category" method="POST">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <div class="space-y-4">
-                        <div class="flex flex-col gap-2">
-                            <label class="text-sm font-semibold text-slate-400">Category Name</label>
-                            <input name="name" required
-                                class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 focus:ring-2 ring-primary/30 transition-all outline-none"
-                                placeholder="e.g. Mechanical Keyboards" type="text">
-                        </div>
-                        <div class="flex flex-col gap-2">
-                            <label class="text-sm font-semibold text-slate-400">Minimum Discount (%)</label>
-                            <div class="relative">
-                                <input name="min_discount" required
-                                    class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 focus:ring-2 ring-primary/30 outline-none"
-                                    type="number" value="20">
-                                <span
-                                    class="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold">%</span>
-                            </div>
-                        </div>
-                        <div class="flex flex-col gap-2">
-                            <label class="text-sm font-semibold text-slate-400">Priority</label>
-                            <select name="priority" class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 focus:ring-2 ring-primary/30 outline-none">
-                                <option value="HIGH">HIGH</option>
-                                <option value="MEDIUM" selected>MEDIUM</option>
-                                <option value="LOW">LOW</option>
-                            </select>
-                        </div>
-                        <div class="flex flex-col gap-2">
-                            <label class="text-sm font-semibold text-slate-400">Post format</label>
-                            <select name="post_format" class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 focus:ring-2 ring-primary/30 outline-none">
-                                <option value="default">Settings default</option>
-                                <option value="hot_deal">Format 1 — HOT DEAL</option>
-                                <option value="mega_loot">Format 2 — MEGA LOOT</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div class="flex flex-col gap-2">
-                        <label class="text-sm font-semibold text-slate-400">Target Keywords (Comma separated)</label>
-                        <textarea name="keywords" required
-                            class="flex-1 min-h-[120px] bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 focus:ring-2 ring-primary/30 outline-none resize-none"
-                            placeholder="Custom, RGB, Hot-swappable, Cherry MX, Keycaps..."></textarea>
-                    </div>
-                </div>
-                <div class="mt-6 flex justify-end">
-                    <button type="submit"
-                        class="gradient-accent text-white font-bold py-3 px-8 rounded-xl flex items-center gap-2 hover:scale-[1.02] active:scale-95 transition-all">
-                        <span class="material-symbols-outlined">save</span>
-                        Save Category Configuration
-                    </button>
-                </div>
-            </form>
-        </section>
-
-        <section class="space-y-6">
-            <div class="flex items-center justify-between">
-                <div class="flex items-center gap-2">
-                    <span class="material-symbols-outlined text-primary">list_alt</span>
-                    <h3 class="text-xl font-bold text-slate-900 dark:text-white">Active Tracked Categories</h3>
-                </div>
-                <span class="bg-slate-200 dark:bg-slate-800 text-slate-500 px-3 py-1 rounded-full text-xs font-bold">{{
-                    categories|length }} ACTIVE</span>
-            </div>
-
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-
-                {% if categories %}
-                {% for cat in categories %}
-                <div
-                    class="bg-white dark:bg-[#162128] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 hover:border-primary/50 transition-colors group relative">
-                    <div class="flex justify-between items-start mb-4">
-                        <div>
-                            <h4
-                                class="text-lg font-bold text-slate-900 dark:text-white group-hover:text-primary transition-colors">
-                                {{ cat[1] }}</h4>
-                            <p class="text-xs text-slate-500">Live monitoring active</p>
-                                                        {% set priority_color = '#f87171' if cat[4] == 'HIGH' else '#fbbf24' if cat[4] == 'MEDIUM' else '#60a5fa' %}
-                                                        <span class="inline-block mt-1 px-2 py-0.5 rounded-full text-xs font-bold"
-                                                                    style="background-color: {{ priority_color }}; color: white;">
-                                                                {{ cat[4] }} PRIORITY
-                                                        </span>
-                            {% set fmt = cat[5] if cat|length > 5 else 'default' %}
-                            <span class="inline-block mt-1 ml-1 px-2 py-0.5 rounded-full text-xs font-bold bg-violet-500/20 text-violet-300 border border-violet-500/30">
-                                {% if fmt == 'mega_loot' %}MEGA LOOT{% elif fmt == 'hot_deal' %}HOT DEAL{% else %}DEFAULT FMT{% endif %}
-                            </span>
-                        </div>
-                        <div class="gradient-accent text-white text-xs font-black px-3 py-1.5 rounded-lg">
-                            MIN {{ cat[3] }}% OFF
-                        </div>
-                    </div>
-
-                    <div class="flex flex-wrap gap-2 mb-4">
-                        {% for keyword in cat[2].split(',') %}
-                        <span
-                            class="bg-primary/10 text-primary px-2.5 py-1 rounded-md text-[11px] font-bold border border-primary/20">
-                            {{ keyword.strip() }}
-                        </span>
-                        {% endfor %}
-                    </div>
-
-                    <div class="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-slate-800">
-                        <div class="flex items-center gap-2 text-slate-400">
-                            <span class="material-symbols-outlined text-[18px]">query_stats</span>
-                            <span class="text-xs">Tracking live deals</span>
-                        </div>
-                        <div class="flex gap-2">
-                            <button
-                                data-id="{{ cat[0] }}"
-                                data-name="{{ cat[1]|e }}"
-                                data-keywords="{{ cat[2]|e }}"
-                                data-discount="{{ cat[3] }}"
-                                data-priority="{{ cat[4] }}"
-                                data-format="{{ cat[5] if cat|length > 5 else 'default' }}"
-                                onclick="openEditModalFromButton(this)"
-                                class="p-2 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg transition-all"
-                                title="Edit Category">
-                                <span class="material-symbols-outlined text-[20px]">edit</span>
-                            </button>
-                            <form method="POST" action="/delete_category/{{ cat[0] }}">
-                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                <button type="submit"
-                                class="p-2 text-red-400 hover:bg-red-500/10 rounded-lg transition-all"
-                                title="Delete Category">
-                                <span class="material-symbols-outlined text-[20px]">delete</span>
-                                </button>
-                            </form>
-                        </div>
-                    </div>
-                </div>
-                {% endfor %}
-                {% else %}
-                <div class="col-span-2 py-12 text-center text-slate-500 glass-panel rounded-2xl">
-                    Abhi tak koi category add nahi ki gayi hai.
-                </div>
-                {% endif %}
-
-            </div>
-        </section>
+<section class="ce-workspace" aria-labelledby="ce-title">
+  <header class="ce-heading">
+    <div>
+      <p class="ce-eyebrow">DISCOVERY WORKSPACE</p>
+      <h2 id="ce-title">Build your search tree</h2>
+      <p>Choose a keyword to open its next level. Your feed starts here.</p>
     </div>
-</div>
-
-<div id="editModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-    <div
-        class="bg-white dark:bg-[#162128] w-full max-w-2xl rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
-        <div class="p-6 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center">
-            <h3 class="text-xl font-bold text-slate-900 dark:text-white">Edit Category</h3>
-            <button onclick="closeEditModal()" class="text-slate-400 hover:text-red-500 transition-colors">
-                <span class="material-symbols-outlined">close</span>
-            </button>
-        </div>
-        <form id="editForm" method="POST" class="p-6 space-y-6">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div class="space-y-4">
-                    <div class="flex flex-col gap-2">
-                        <label class="text-sm font-semibold text-slate-400">Category Name</label>
-                        <input type="text" name="name" id="edit_name" required
-                            class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 outline-none focus:ring-2 ring-primary/30">
-                    </div>
-                    <div class="flex flex-col gap-2">
-                        <label class="text-sm font-semibold text-slate-400">Min Discount (%)</label>
-                        <input type="number" name="min_discount" id="edit_discount" required
-                            class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 outline-none focus:ring-2 ring-primary/30">
-                    </div>
-                    <div class="flex flex-col gap-2">
-                        <label class="text-sm font-semibold text-slate-400">Priority</label>
-                        <select name="priority" id="edit_priority" class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 focus:ring-2 ring-primary/30 outline-none">
-                            <option value="HIGH">HIGH</option>
-                            <option value="MEDIUM">MEDIUM</option>
-                            <option value="LOW">LOW</option>
-                        </select>
-                    </div>
-                    <div class="flex flex-col gap-2">
-                        <label class="text-sm font-semibold text-slate-400">Post format</label>
-                        <select name="post_format" id="edit_format" class="w-full bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 focus:ring-2 ring-primary/30 outline-none">
-                            <option value="default">Settings default</option>
-                            <option value="hot_deal">Format 1 — HOT DEAL</option>
-                            <option value="mega_loot">Format 2 — MEGA LOOT</option>
-                        </select>
-                    </div>
-                </div>
-                <div class="flex flex-col gap-2">
-                    <label class="text-sm font-semibold text-slate-400">Keywords (Comma separated)</label>
-                    <textarea name="keywords" id="edit_keywords" required
-                        class="flex-1 min-h-[120px] bg-slate-50 dark:bg-[#1b2327] border border-slate-200 dark:border-slate-700 rounded-xl p-3 outline-none focus:ring-2 ring-primary/30 resize-none"></textarea>
-                </div>
-            </div>
-            <div class="flex justify-end gap-3 pt-4">
-                <button type="button" onclick="closeEditModal()"
-                    class="px-6 py-3 rounded-xl border border-slate-200 dark:border-slate-700 font-bold text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all">Cancel</button>
-                <button type="submit"
-                    class="gradient-accent px-8 py-3 rounded-xl text-white font-bold shadow-lg shadow-primary/20 hover:scale-[1.02] transition-all">Update
-                    Configuration</button>
-            </div>
-        </form>
+    <span id="ce-revision" class="ce-badge">REV #{{ tree_revision }}</span>
+  </header>
+  <div class="ce-rule"><span aria-hidden="true">↳</span>
+    <p><strong>One branch, one clear search.</strong> Priority is relative. Default discount looks down the selected
+      path; the first explicit value wins.</p>
+  </div>
+  <div id="ce-feedback" role="status" aria-live="polite"></div>
+  <section class="ce-roots" aria-label="Main categories">
+    <div class="ce-section-heading">
+      <h3>Main categories</h3><button type="button" id="ce-refresh" class="ce-button ce-secondary">Refresh saved
+        tree</button>
     </div>
-</div>
-
-<script>
-    function openEditModalFromButton(btn) {
-        var id = btn.getAttribute('data-id');
-        var name = btn.getAttribute('data-name') || '';
-        var keywords = btn.getAttribute('data-keywords') || '';
-        var discount = btn.getAttribute('data-discount') || '';
-        var priority = btn.getAttribute('data-priority') || 'MEDIUM';
-        var postFormat = btn.getAttribute('data-format') || 'default';
-
-        document.getElementById('editModal').classList.remove('hidden');
-        document.getElementById('editForm').action = '/edit_category/' + id;
-        document.getElementById('edit_name').value = name;
-        document.getElementById('edit_keywords').value = keywords;
-        document.getElementById('edit_discount').value = discount;
-        var prioritySelect = document.getElementById('edit_priority');
-        for (var i = 0; i < prioritySelect.options.length; i++) {
-            if (prioritySelect.options[i].value === priority) {
-                prioritySelect.selectedIndex = i;
-                break;
-            }
-        }
-        var formatSelect = document.getElementById('edit_format');
-        for (var j = 0; j < formatSelect.options.length; j++) {
-            if (formatSelect.options[j].value === postFormat) {
-                formatSelect.selectedIndex = j;
-                break;
-            }
-        }
-    }
-
-    function closeEditModal() {
-        document.getElementById('editModal').classList.add('hidden');
-    }
-</script>
+    <div id="ce-root-chips" class="ce-chips"></div>
+    <form id="ce-add-root" class="ce-inline-form"><label class="sr-only" for="ce-root-input">New main
+        categories</label><input id="ce-root-input" placeholder="New main category…" autocomplete="off"><button
+        class="ce-button" type="submit">+ Add category</button></form>
+  </section>
+  <nav id="ce-breadcrumb" class="ce-breadcrumb" aria-label="Selected category path"></nav>
+  <div id="ce-panels" class="ce-panels" aria-label="Category editors"></div>
+  <div id="ce-empty" class="ce-empty">
+    <h3>Select a category to start</h3>
+    <p>Open a main category above, then follow its keyword blocks to any depth.</p>
+  </div>
+  <details class="ce-simulator">
+    <summary>Test a trend without searching or posting</summary>
+    <p class="ce-helper">See matching branches and possible queries from your saved tree. This does not show the next
+      queued job or run pending retries.</p>
+    <form id="ce-trend-form" class="ce-inline-form"><label class="sr-only" for="ce-trend-input">Example
+        trend</label><input id="ce-trend-input" placeholder="e.g. Adidas running shoes" required><button
+        class="ce-button" type="submit">Preview route</button></form>
+    <output id="ce-trend-result" class="ce-query-output" aria-live="polite"></output>
+  </details>
+  {% if unresolved_claims %}
+  <section class="ce-claims">
+    <h3>Deliveries requiring review</h3>
+    <p>Confirm what happened before allowing any retry.</p>
+    {% for claim in unresolved_claims %}<div class="ce-claim">
+      <code>{{ claim.product_key }} · {{ claim.channel_id }}</code>
+      {% for action, label in [('confirm_delivered','Confirm delivered'),('release_retry','Release for
+      retry'),('suppress','Suppress')] %}
+      <form method="post" action="/claim/resolve"><input type="hidden" name="csrf_token"
+          value="{{ csrf_token() }}"><input type="hidden" name="product_key" value="{{ claim.product_key }}"><input
+          type="hidden" name="channel_id" value="{{ claim.channel_id }}"><input type="hidden" name="action"
+          value="{{ action }}"><button class="ce-button ce-secondary" type="submit">{{ label }}</button></form>
+      {% endfor %}
+    </div>{% endfor %}
+  </section>{% endif %}
+  <noscript>
+    <h3>Dynamic Category Hierarchy</h3>
+    <p>Enable JavaScript to edit the tree.</p>
+    <ul>{% for item in tree_nodes %}<li>{{ item.node.name if item.node is defined else item.category.name }}</li>{%
+      endfor %}</ul>
+  </noscript>
+  <script type="application/json" id="ce-initial">{{ categories | map(attribute='name') | list | tojson }}</script>
+</section>
+<script defer src="{{ url_for('static', filename='js/category-editor.js') }}"></script>
 {% endblock %}

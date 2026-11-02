@@ -2,7 +2,6 @@
 
 import os
 import shutil
-import secrets
 import sys
 from pathlib import Path
 
@@ -14,43 +13,6 @@ if str(ROOT) not in sys.path:
 from runtime_env import LEGACY_ENV_PATH, private_data_dir, private_env_path
 
 ENV_PATH = private_env_path()
-
-
-def _read_env_lines():
-    source = ENV_PATH if ENV_PATH.exists() else LEGACY_ENV_PATH
-    if not source.exists():
-        return ["# Local secrets - never commit or cloud-sync this file"]
-    return source.read_text(encoding="utf-8").splitlines()
-
-
-def _get_value(lines, key):
-    prefix = f"{key}="
-    for line in reversed(lines):
-        if line.strip().startswith(prefix):
-            return line.strip()[len(prefix):].strip()
-    return ""
-
-
-def _upsert(lines, key, value):
-    prefix = f"{key}="
-    for index, line in enumerate(lines):
-        if line.strip().startswith(prefix):
-            lines[index] = prefix + value
-            return
-    lines.append(prefix + value)
-
-
-def _write_private_env(lines):
-    ENV_PATH.parent.mkdir(parents=True, exist_ok=True)
-    temporary = ENV_PATH.with_suffix(".env.tmp")
-    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write("\n".join(lines).rstrip() + "\n")
-    os.replace(temporary, ENV_PATH)
-    try:
-        os.chmod(ENV_PATH, 0o600)
-    except OSError:
-        pass
 
 
 def _copy_legacy_session():
@@ -78,12 +40,12 @@ def _copy_legacy_session():
 
 
 def main():
-    lines = _read_env_lines()
-    flask_key = _get_value(lines, "FLASK_SECRET_KEY") or secrets.token_hex(32)
-    encryption_key = _get_value(lines, "ENCRYPTION_KEY") or secrets.token_hex(32)
-    _upsert(lines, "FLASK_SECRET_KEY", flask_key)
-    _upsert(lines, "ENCRYPTION_KEY", encryption_key)
-    _write_private_env(lines)
+    # Never mint a replacement key before checking existing ciphertext.
+    from credential_recovery import initialize_keys
+    initialize_keys()
+    from runtime_env import master_secret
+    flask_key = master_secret("FLASK_SECRET_KEY")
+    encryption_key = master_secret("ENCRYPTION_KEY")
 
     os.environ["FLASK_SECRET_KEY"] = flask_key
     os.environ["ENCRYPTION_KEY"] = encryption_key

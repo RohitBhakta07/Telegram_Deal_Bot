@@ -295,6 +295,7 @@ def index():
 @login_required
 def settings():
     from credential_validation import get_credential_status
+    from credential_recovery import key_status
     secret_status = {
         key: secret_is_configured(key) for key in SENSITIVE_SETTING_KEYS
     }
@@ -320,6 +321,7 @@ def settings():
     allow_missing_buyers = db_manager.get_setting('ALLOW_MISSING_BUYERS', 'OFF')
 
     return render_template('settings.html',
+                           encryption_status=key_status(),
                            secret_status=secret_status,
                            credential_statuses=credential_statuses,
                            flash_interval=flash_interval, round_wait=round_wait, long_sleep=long_sleep,
@@ -395,9 +397,13 @@ def save_settings():
                 from credential_validation import save_credentials_atomic
                 username = session.get('username', 'admin')
                 save_credentials_atomic(to_save, actor=username)
-        except Exception as exc:
-            auth_logger.error(f"Secure settings save rejected: {exc}")
+        except SecretConfigurationError as exc:
+            auth_logger.error("Secure settings save rejected: master key unavailable or mismatched")
             flash(f"Settings save failed: {exc}", 'error')
+            return redirect(url_for('settings'))
+        except Exception as exc:
+            auth_logger.error("Secure settings save failed (%s)", type(exc).__name__)
+            flash("Settings could not be saved. Check database access; no secret values were logged.", 'error')
             return redirect(url_for('settings'))
 
         for key, value in numeric_settings.items():
@@ -446,50 +452,409 @@ def delete_channel(channel_id):
     return redirect(url_for('channels'))
 
 # ==========================================
-# 4. CATEGORIES MANAGEMENT
+# 4. DYNAMIC CATEGORY TREE & PREVIEW MANAGEMENT
 # ==========================================
+from database import category_repository
+from analyzer.category_tree import CategoryTree
+from analyzer.query_builder import resolve_path, build_queries
+from analyzer.trend_router import match_trends
+from analyzer.search_models import TrendSnapshot
+from database.category_repository import CategoryValidationError, StaleRevisionError
+
+
+def _flatten_category_tree(tree: CategoryTree) -> list:
+    """Perform iterative depth-first traversal of the tree to produce a flattened list for Jinja rendering.
+
+    Avoids template recursion limits and supports arbitrary depth.
+    """
+    roots = tree.get_roots()
+    flattened = []
+
+    # Stack holds (node, depth, path_names)
+    stack = [(root, 0, [root.name]) for root in reversed(roots)]
+    visited = set()
+
+    while stack:
+        node, depth, path_names = stack.pop()
+        if node.id in visited:
+            continue
+        visited.add(node.id)
+
+        res_path = tree.resolve_path(node.id)
+        cands = build_queries(res_path)
+        attempt_state = category_repository.get_attempt_state(node.id)
+        children = tree.get_children(node.id)
+
+        flattened.append({
+            "node": node,
+            "depth": depth,
+            "indent_px": min(depth * 24, 160),
+            "path_names": path_names,
+            "has_children": len(children) > 0,
+            "children_count": len(children),
+            "effective_reachable": res_path.effective_reachable,
+            "blocked_reason": res_path.blocked_reason,
+            "effective_min_discount": res_path.effective_min_discount,
+            "discount_source_id": res_path.discount_source_id,
+            "effective_quality_weight": res_path.effective_quality_weight,
+            "effective_post_format": res_path.effective_post_format,
+            "sample_query": cands[0].query_text if cands else "(No product phrase)",
+            "query_count": len(cands),
+            "attempt_state": attempt_state,
+        })
+
+        for child in reversed(children):
+            stack.append((child, depth + 1, path_names + [child.name]))
+
+    return flattened
+
+
 @app.route('/categories')
 @login_required
 def categories():
-    all_categories = db_manager.get_all_categories()
-    return render_template('categories.html', categories=all_categories)
+    all_categories = category_repository.get_all_categories()
+    tree = CategoryTree(all_categories)
+    tree_nodes = _flatten_category_tree(tree)
+    tree_revision = category_repository.get_tree_revision()
+    from database.outbox import get_unresolved_claims
+    unresolved_claims = get_unresolved_claims()
 
+    return render_template(
+        'categories.html',
+        categories=all_categories,
+        tree_nodes=tree_nodes,
+        tree_revision=tree_revision,
+        unresolved_claims=unresolved_claims,
+    )
+
+
+@app.route('/category/add', methods=['POST'])
+@login_required
+@csrf_required
+def category_add():
+    name = (request.form.get('name') or '').strip()
+    if not name:
+        flash("Category name is required.", "error")
+        return redirect(url_for('categories'))
+
+    parent_id_raw = request.form.get('parent_id')
+    parent_id = int(parent_id_raw) if parent_id_raw and parent_id_raw.strip() else None
+
+    search_role = request.form.get('search_role', 'group')
+    search_text = (request.form.get('search_text') or '').strip()
+
+    prio_raw = request.form.get('priority_weight', '').strip()
+    priority_weight = int(prio_raw) if prio_raw else None
+
+    query_mode = request.form.get('query_mode', 'compose')
+    min_disc_raw = request.form.get('min_discount', '').strip()
+    min_discount = int(min_disc_raw) if min_disc_raw else None
+
+    post_format = request.form.get('post_format', 'hot_deal')
+    post_format_mode = request.form.get('post_format_mode', 'inherit')
+
+    aliases_raw = (request.form.get('aliases') or '').strip()
+    aliases = [a.strip() for a in aliases_raw.split(',') if a.strip()] if aliases_raw else []
+
+    keywords = (request.form.get('keywords') or '').strip()
+
+    enabled = request.form.get('enabled') != '0'
+    children_enabled = request.form.get('children_enabled') != '0'
+
+    try:
+        category_repository.add_category(
+            name=name,
+            parent_id=parent_id,
+            enabled=enabled,
+            children_enabled=children_enabled,
+            priority_weight=priority_weight,
+            search_role=search_role,
+            search_text=search_text,
+            aliases=aliases,
+            query_mode=query_mode,
+            min_discount=min_discount,
+            post_format=post_format,
+            post_format_mode=post_format_mode,
+            keywords=keywords,
+        )
+        flash(f"Category '{name}' created successfully.", "success")
+    except (CategoryValidationError, ValueError) as exc:
+        flash(f"Validation error: {exc}", "error")
+    except Exception as exc:
+        flash(f"Failed to add category: {exc}", "error")
+
+    return redirect(url_for('categories'))
+
+
+@app.route('/category/<int:cat_id>/edit', methods=['POST'])
+@login_required
+@csrf_required
+def category_edit(cat_id):
+    name = (request.form.get('name') or '').strip()
+    if not name:
+        flash("Category name cannot be empty.", "error")
+        return redirect(url_for('categories'))
+
+    parent_id_raw = request.form.get('parent_id')
+    parent_id = ... if parent_id_raw is None else (int(parent_id_raw) if parent_id_raw.strip() else None)
+
+    search_role = request.form.get('search_role')
+    search_text = request.form.get('search_text')
+
+    prio_raw = request.form.get('priority_weight')
+    priority_weight = ... if prio_raw is None else (int(prio_raw.strip()) if prio_raw.strip() else None)
+
+    query_mode = request.form.get('query_mode')
+    min_disc_raw = request.form.get('min_discount')
+    min_discount = ... if min_disc_raw is None else (int(min_disc_raw) if min_disc_raw.strip() else None)
+
+    post_format = request.form.get('post_format')
+    post_format_mode = request.form.get('post_format_mode')
+
+    aliases_raw = request.form.get('aliases')
+    aliases = [a.strip() for a in aliases_raw.split(',') if a.strip()] if aliases_raw is not None else None
+
+    keywords = request.form.get('keywords')
+
+    try:
+        category_repository.update_category(
+            cat_id=cat_id,
+            name=name,
+            parent_id=parent_id,
+            priority_weight=priority_weight,
+            search_role=search_role,
+            search_text=search_text,
+            aliases=aliases,
+            query_mode=query_mode,
+            min_discount=min_discount,
+            post_format=post_format,
+            post_format_mode=post_format_mode,
+            keywords=keywords,
+        )
+        flash("Category updated successfully.", "success")
+    except (CategoryValidationError, StaleRevisionError, ValueError) as exc:
+        flash(f"Update rejected: {exc}", "error")
+    except Exception as exc:
+        flash(f"Error updating category: {exc}", "error")
+
+    return redirect(url_for('categories'))
+
+
+@app.route('/category/<int:cat_id>/move', methods=['POST'])
+@login_required
+@csrf_required
+def category_move(cat_id):
+    new_parent_raw = request.form.get('new_parent_id', '').strip()
+    new_parent_id = int(new_parent_raw) if new_parent_raw else None
+    try:
+        category_repository.move_category(cat_id, new_parent_id)
+        flash("Category moved successfully.", "success")
+    except (CategoryValidationError, ValueError) as exc:
+        flash(f"Move rejected: {exc}", "error")
+    except Exception as exc:
+        flash(f"Error moving category: {exc}", "error")
+    return redirect(url_for('categories'))
+
+
+@app.route('/category/<int:cat_id>/toggle', methods=['POST'])
+@login_required
+@csrf_required
+def category_toggle(cat_id):
+    control = request.form.get('control', 'branch')
+    enabled_val = request.form.get('enabled')
+    enabled = enabled_val in ('true', '1', 'on', True)
+    try:
+        if control == 'children':
+            category_repository.set_children_enabled(cat_id, enabled)
+        else:
+            category_repository.set_enabled(cat_id, enabled)
+        return jsonify({"status": "success", "cat_id": cat_id, "control": control, "enabled": enabled})
+    except Exception as exc:
+        return jsonify({"status": "error", "message": str(exc)}), 400
+
+
+@app.route('/category/<int:cat_id>/delete', methods=['POST'])
+@login_required
+@csrf_required
+def category_delete(cat_id):
+    delete_subtree = request.form.get('delete_subtree') in ('1', 'true', True)
+    try:
+        if delete_subtree:
+            category_repository.delete_category(cat_id, delete_subtree=True)
+            flash("Category and its subtree deleted.", "success")
+        else:
+            category_repository.delete_category(cat_id, delete_subtree=False)
+            flash("Category deleted.", "success")
+    except CategoryValidationError as exc:
+        flash(f"Delete rejected: {exc}", "error")
+    except Exception as exc:
+        flash(f"Error deleting category: {exc}", "error")
+    return redirect(url_for('categories'))
+
+
+@app.route('/category/preview_query', methods=['POST'])
+@login_required
+@csrf_required
+def category_preview_query():
+    cat_id_raw = request.form.get('cat_id') or (request.json or {}).get('cat_id')
+    if not cat_id_raw:
+        return jsonify({"status": "error", "message": "Missing cat_id"}), 400
+    cat_id = int(cat_id_raw)
+
+    tree = CategoryTree(category_repository.get_all_categories())
+    node = tree.get_node(cat_id)
+    if not node:
+        return jsonify({"status": "error", "message": f"Category {cat_id} not found"}), 404
+
+    res_path = tree.resolve_path(cat_id)
+    candidates = build_queries(res_path)
+
+    return jsonify({
+        "status": "success",
+        "cat_id": cat_id,
+        "name": node.name,
+        "search_role": node.search_role,
+        "query_mode": node.query_mode,
+        "effective_reachable": res_path.effective_reachable,
+        "blocked_reason": res_path.blocked_reason,
+        "effective_min_discount": res_path.effective_min_discount,
+        "discount_source_id": res_path.discount_source_id,
+        "effective_quality_weight": res_path.effective_quality_weight,
+        "effective_post_format": res_path.effective_post_format,
+        "path": [{"id": n.id, "name": n.name, "role": n.search_role, "enabled": n.enabled} for n in res_path.path_nodes],
+        "queries": [
+            {
+                "query_text": c.query_text,
+                "normalized_query": c.normalized_query,
+                "role": c.search_role,
+                "variant_id": c.variant_id,
+            }
+            for c in candidates
+        ],
+    })
+
+
+@app.route('/category/preview_trend', methods=['POST'])
+@login_required
+@csrf_required
+def category_preview_trend():
+    data = request.get_json(silent=True) if request.is_json else request.form
+    if not hasattr(data, 'get') or not isinstance(data.get('trend_phrase'), str):
+        return jsonify(status='error', message='Enter a trend phrase as text.'), 400
+    trend_phrase = data.get('trend_phrase').strip()
+    if not trend_phrase:
+        return jsonify({"status": "error", "message": "Trend phrase is required"}), 400
+
+    tree = CategoryTree(category_repository.get_all_categories())
+    snapshot = TrendSnapshot(
+        phrases=[trend_phrase],
+        source="dashboard_preview",
+        fetched_at=time_module.time(),
+        expires_at=time_module.time() + 3600,
+        status="live",
+    )
+    matches = match_trends(snapshot, tree)
+
+    # This is a configuration preview, not a prediction of the next queued job.
+    # A due retry or coverage reservation must never replace the user's trend.
+    from analyzer.search_scheduler import catalog
+    from analyzer.query_builder import normalize_query
+    frontier, _ = catalog(tree)
+    routes, seen_queries = [], set()
+
+    preview_matches = []
+    for m in matches:
+        target_node = tree.get_node(m.target_id)
+        cands = frontier.get(m.target_id, []) if not m.is_blocked else []
+        matched_terms = {normalize_query(term) for term in m.matched_phrases}
+        exact_matches = [c for c in cands if c.variant_id is not None and c.normalized_query in matched_terms]
+        if exact_matches:
+            cands = exact_matches
+        for candidate in cands:
+            if candidate.normalized_query in seen_queries:
+                continue
+            seen_queries.add(candidate.normalized_query)
+            path = tree.resolve_path(candidate.target_id)
+            source = tree.get_node(path.discount_source_id)
+            routes.append({
+                'query': candidate.query_text,
+                'endpoint_id': candidate.target_id,
+                'path_names': [n.name for n in path.path_nodes],
+                'min_discount': path.effective_min_discount,
+                'discount_source': source.name if source else 'global default',
+            })
+        preview_matches.append({
+            "target_id": m.target_id,
+            "target_name": target_node.name if target_node else "",
+            "path_names": [tree.get_node(nid).name for nid in m.path_ids if tree.get_node(nid)],
+            "matched_phrases": m.matched_phrases,
+            "specificity_score": m.specificity_score,
+            "is_blocked": m.is_blocked,
+            "blocked_reason": m.blocked_reason,
+            "queries": [c.query_text for c in cands],
+        })
+
+    outcome = ('matched' if routes else 'unmatched' if not matches else
+               'blocked' if all(m.is_blocked for m in matches) else 'no_query')
+    return jsonify({
+        "status": "success",
+        "trend_phrase": trend_phrase,
+        "matches": preview_matches,
+        "outcome": outcome,
+        "routes": routes[:50],
+        "total_queries": len(routes),
+    })
+
+
+@app.route('/claim/resolve', methods=['POST'])
+@login_required
+@csrf_required
+def claim_resolve():
+    product_key = request.form.get('product_key', '').strip()
+    channel_id = request.form.get('channel_id', '').strip()
+    action = request.form.get('action', '').strip()
+    if action == 'mark_delivered':
+        action = 'confirm_delivered'
+    reason = request.form.get('reason', '').strip() or "Operator dashboard resolution"
+    actor = session.get('username', 'admin')
+
+    from database import outbox
+    try:
+        outbox.resolve_claim(product_key, channel_id, action, reason, actor=actor)
+        flash(f"Claim for {product_key} on channel {channel_id} resolved as '{action}'.", "success")
+    except Exception as exc:
+        flash(f"Claim resolution failed: {exc}", "error")
+
+    return redirect(url_for('categories'))
+
+
+# Backwards compatibility legacy routes
 @app.route('/add_category', methods=['POST'])
 @login_required
 @csrf_required
 def add_category():
-    name = request.form.get('name')
-    keywords = request.form.get('keywords')
-    min_discount = request.form.get('min_discount')
-    priority = request.form.get('priority', 'MEDIUM')
-    post_format = request.form.get('post_format', 'default')
-    if name and keywords and min_discount:
-        db_manager.add_category(name, keywords, int(min_discount), priority, post_format)
-    return redirect(url_for('categories'))
+    return category_add()
 
-@app.route('/delete_category/<int:cat_id>', methods=['POST'])
-@login_required
-@csrf_required
-def delete_category(cat_id):
-    db_manager.delete_category(cat_id)
-    return redirect(url_for('categories'))
 
 @app.route('/edit_category/<int:cat_id>', methods=['POST'])
 @login_required
 @csrf_required
 def edit_category(cat_id):
-    name = request.form.get('name')
-    keywords = request.form.get('keywords')
-    min_discount = request.form.get('min_discount')
-    priority = request.form.get('priority', 'MEDIUM')
-    post_format = request.form.get('post_format', 'default')
-    if name and keywords and min_discount:
-        db_manager.update_category(cat_id, name, keywords, int(min_discount), priority, post_format)
-    return redirect(url_for('categories'))
+    return category_edit(cat_id)
+
+
+@app.route('/delete_category/<int:cat_id>', methods=['POST'])
+@login_required
+@csrf_required
+def delete_category(cat_id):
+    return category_delete(cat_id)
 
 # ==========================================
 # ⚡ 5. FLASH LOOT SNIPER MANAGEMENT
 # ==========================================
+from dashboard.category_editor import register_category_editor
+register_category_editor(app, login_required, csrf_required)
+
 @app.route('/flash_deals')
 @login_required
 def flash_deals():
@@ -537,6 +902,10 @@ def instant_post():
 @login_required
 @csrf_required
 def instant_post_send():
+    from credential_recovery import key_status
+    key_health = key_status()
+    if key_health['state'] != 'ready':
+        return jsonify(status='error', message=key_health['message']), 503
     """
     Background thread mein product scrape + affiliate generate + Telegram post karega.
     Bot loop bilkul nahi rukega.
@@ -559,6 +928,14 @@ def instant_post_send():
     from database import outbox
     from telegram.delivery_result import SendResult
 
+    # Reserve execution capacity before creating a job. Rejected busy requests
+    # must not create orphan pending rows that block a later submission.
+    if not _instant_post_slot.acquire(blocking=False):
+        return jsonify(
+            status="error",
+            message="An instant post is already processing in the background. Try again shortly.",
+        ), 409
+
     # Check deduplication / enqueue into outbox
     job_payload = {
         "url": product_url,
@@ -566,29 +943,29 @@ def instant_post_send():
         "post_format": post_format,
         "kind": "instant",
     }
-    job_id = outbox.enqueue_job(
-        job_payload,
-        channel_ids,
-        kind="instant",
-        priority=100,
-        original_url=product_url,
-    )
+    try:
+        job_id = outbox.enqueue_job(
+            job_payload,
+            channel_ids,
+            kind="instant",
+            priority=100,
+            original_url=product_url,
+        )
+    except Exception:
+        _instant_post_slot.release()
+        return jsonify(status="error", message="Job storage unavailable; nothing was sent."), 503
     if not job_id:
+        _instant_post_slot.release()
         return jsonify(
             status="error",
             message="❌ Yeh deal pehle hi post ho chuki hai ya abhi processing mein hai.",
-        ), 409
-
-    if not _instant_post_slot.acquire(blocking=False):
-        return jsonify(
-            status="error",
-            message="An instant post is already processing in the background. Try again shortly.",
         ), 409
 
     def process_instant_post(jid, url, chosen_format, target_channel_ids):
         from scraper.browser_pool import cleanup_thread
         from telegram.deal_media import cleanup_deal_media
         deal = None
+        publication_started = False
         try:
             from scraper.flipkart import scrape_single_product
             from telegram.post_format import build_deal_message, resolve_post_format
@@ -612,13 +989,22 @@ def instant_post_send():
                 default_format=db_manager.get_setting('DEFAULT_POST_FORMAT', 'hot_deal'),
                 flash_format=db_manager.get_setting('FLASH_POST_FORMAT', 'mega_loot'),
             )
+            message = build_deal_message(deal, affiliate, fmt)
+            publication_started = True
             count = publish_deal(
-                deal, build_deal_message(deal, affiliate, fmt),
+                deal, message,
                 affiliate, 'INSTANT POST', 'instant', job_id=jid
             )
             logging.getLogger('dealbuddy').info('Instant post: delivered to %s channels.', count)
         except Exception as exc:
             logging.getLogger('dealbuddy').error('Instant post failed (%s)', type(exc).__name__)
+            # Only preparation failures are definitely unsent. Once publication
+            # begins, preserve uncertainty instead of allowing a blind resend.
+            outcome = 'unknown' if publication_started else 'rejected'
+            code = 'PUBLICATION_INTERRUPTED' if publication_started else 'PREPARATION_FAILED'
+            for channel in outbox.get_job(jid)['channels']:
+                if channel['state'] not in ('delivered', 'failed', 'expired', 'delivery_unknown'):
+                    outbox.finish_attempt(jid, channel['channel_id'], SendResult(outcome=outcome, error_code=code))
         finally:
             try:
                 if deal:
@@ -634,8 +1020,12 @@ def instant_post_send():
             daemon=True,
         ).start()
     except Exception:
-        _instant_post_slot.release()
-        raise
+        try:
+            for ch in channel_ids:
+                outbox.finish_attempt(job_id, ch, SendResult(outcome='rejected', error_code='WORKER_START_FAILED'))
+        finally:
+            _instant_post_slot.release()
+        return jsonify(status="error", message="Background worker could not start; nothing was sent.", job_id=job_id), 503
 
     return jsonify(
         status="accepted",

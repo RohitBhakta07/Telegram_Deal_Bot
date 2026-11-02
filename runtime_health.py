@@ -205,6 +205,11 @@ class HealthTracker:
                 "message": str(exc),
             }
 
+        from credential_recovery import key_status
+        if key_status()['state'] != 'ready':
+            return 503, {"status": "not_ready", "reason": "master_key_unavailable",
+                         "message": "Credential recovery required; see authenticated settings."}
+
         # 4. Operator intentional pause (healthy state when configured)
         if str(bot_status).strip().upper() == "OFF":
             return 200, {
