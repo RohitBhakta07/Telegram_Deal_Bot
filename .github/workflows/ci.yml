@@ -46,5 +46,6 @@ jobs:
           ENCRYPTION_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
           FLASK_SECRET_KEY: "flask_test_secret_key_for_continuous_integration_test_only"
           APP_ENV: "testing"
+          PYTHONPATH: "."
         run: |
           pytest -v
