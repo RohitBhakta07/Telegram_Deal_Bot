@@ -876,59 +876,66 @@ def resolve_claim(
     if action not in valid_actions:
         raise ValueError(f"Invalid claim resolution action {action!r}. Must be one of {valid_actions}")
 
-    conn = db_manager._get_connection()
-    try:
-        _ensure_claims_table(conn)
-        cur = conn.cursor()
-        ch_str = str(channel_id)
-
+    max_retries = 3
+    for attempt in range(max_retries):
+        conn = db_manager._get_connection()
         try:
-            if action == "confirm_delivered":
+            _ensure_claims_table(conn)
+            cur = conn.cursor()
+            ch_str = str(channel_id)
+
+            try:
+                if action == "confirm_delivered":
+                    cur.execute(_t("""
+                        INSERT INTO delivery_receipts (
+                            product_key, channel_id, job_id, delivered_at, message_ids, media_group_id, evidence_kind
+                        ) VALUES (?, ?, 'operator_reconciled', ?, '[]', NULL, 'operator_verified')
+                        ON CONFLICT(product_key, channel_id) DO UPDATE SET
+                            delivered_at = excluded.delivered_at,
+                            evidence_kind = 'operator_verified'
+                    """), (product_key, ch_str, now))
+                    cur.execute(_t("DELETE FROM publication_claims WHERE product_key = ? AND channel_id = ?"), (product_key, ch_str))
+                    try:
+                        from database.cache import get_fast_cache
+                        get_fast_cache().record_delivery(product_key, ch_str)
+                    except Exception:
+                        pass
+
+                elif action == "suppress":
+                    cur.execute(_t("""
+                        INSERT INTO delivery_receipts (
+                            product_key, channel_id, job_id, delivered_at, message_ids, media_group_id, evidence_kind
+                        ) VALUES (?, ?, 'operator_suppressed', ?, '[]', NULL, 'operator_suppressed')
+                        ON CONFLICT(product_key, channel_id) DO UPDATE SET
+                            evidence_kind = 'operator_suppressed'
+                    """), (product_key, ch_str, now))
+                    cur.execute(_t("DELETE FROM publication_claims WHERE product_key = ? AND channel_id = ?"), (product_key, ch_str))
+                    try:
+                        from database.cache import get_fast_cache
+                        get_fast_cache().record_delivery(product_key, ch_str)
+                    except Exception:
+                        pass
+
+                elif action == "release_retry":
+                    cur.execute(_t("DELETE FROM publication_claims WHERE product_key = ? AND channel_id = ?"), (product_key, ch_str))
+
                 cur.execute(_t("""
-                    INSERT INTO delivery_receipts (
-                        product_key, channel_id, job_id, delivered_at, message_ids, media_group_id, evidence_kind
-                    ) VALUES (?, ?, 'operator_reconciled', ?, '[]', NULL, 'operator_verified')
-                    ON CONFLICT(product_key, channel_id) DO UPDATE SET
-                        delivered_at = excluded.delivered_at,
-                        evidence_kind = 'operator_verified'
-                """), (product_key, ch_str, now))
-                cur.execute(_t("DELETE FROM publication_claims WHERE product_key = ? AND channel_id = ?"), (product_key, ch_str))
-                try:
-                    from database.cache import get_fast_cache
-                    get_fast_cache().record_delivery(product_key, ch_str)
-                except Exception:
-                    pass
+                    INSERT INTO audit_events (timestamp, admin_identity, action, entity_id, sanitized_reason)
+                    VALUES (?, ?, ?, ?, ?)
+                """), (now, actor, f"CLAIM_RESOLVE_{action.upper()}", f"{product_key}:{ch_str}", reason))
 
-            elif action == "suppress":
-                cur.execute(_t("""
-                    INSERT INTO delivery_receipts (
-                        product_key, channel_id, job_id, delivered_at, message_ids, media_group_id, evidence_kind
-                    ) VALUES (?, ?, 'operator_suppressed', ?, '[]', NULL, 'operator_suppressed')
-                    ON CONFLICT(product_key, channel_id) DO UPDATE SET
-                        evidence_kind = 'operator_suppressed'
-                """), (product_key, ch_str, now))
-                cur.execute(_t("DELETE FROM publication_claims WHERE product_key = ? AND channel_id = ?"), (product_key, ch_str))
-                try:
-                    from database.cache import get_fast_cache
-                    get_fast_cache().record_delivery(product_key, ch_str)
-                except Exception:
-                    pass
-
-            elif action == "release_retry":
-                cur.execute(_t("DELETE FROM publication_claims WHERE product_key = ? AND channel_id = ?"), (product_key, ch_str))
-
-            cur.execute(_t("""
-                INSERT INTO audit_events (timestamp, admin_identity, action, entity_id, sanitized_reason)
-                VALUES (?, ?, ?, ?, ?)
-            """), (now, actor, f"CLAIM_RESOLVE_{action.upper()}", f"{product_key}:{ch_str}", reason))
-
-            conn.commit()
-            return True
-        except Exception:
-            conn.rollback()
-            raise
-    finally:
-        conn.close()
+                conn.commit()
+                return True
+            except Exception as e:
+                conn.rollback()
+                err_msg = str(e).lower()
+                if ("deadlock" in err_msg or "locked" in err_msg) and attempt < max_retries - 1:
+                    time.sleep(0.1 * (attempt + 1))
+                    continue
+                raise
+        finally:
+            conn.close()
+    return False
 
 
 def get_unresolved_claims() -> List[Dict[str, Any]]:

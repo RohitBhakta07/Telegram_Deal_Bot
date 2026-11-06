@@ -42,6 +42,8 @@ class WorkerLock:
                 elif hasattr(engine, "get_db_connection"):
                     conn_or_ctx = engine.get_db_connection()
                     self._pg_conn = conn_or_ctx.__enter__() if hasattr(conn_or_ctx, "__enter__") else conn_or_ctx
+                if hasattr(self._pg_conn, "autocommit"):
+                    self._pg_conn.autocommit = True
                 cur = self._pg_conn.cursor()
                 cur.execute("SELECT pg_try_advisory_lock(%s)", (self._pg_lock_id,))
                 row = cur.fetchone()
