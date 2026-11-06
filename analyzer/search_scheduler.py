@@ -285,3 +285,7 @@ def record_result(task_id, result, now=None):
     except Exception:
         conn.rollback()
         raise
+    finally:
+        from database import engine
+        if engine.is_postgres():
+            conn.close()

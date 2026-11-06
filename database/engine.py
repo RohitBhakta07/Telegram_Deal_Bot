@@ -208,8 +208,8 @@ def get_pool(dsn: Optional[str] = None) -> Any:
                 _pg_pool = psycopg_pool.ConnectionPool(
                     conninfo=target_dsn,
                     min_size=1,
-                    max_size=10,
-                    timeout=30.0,
+                    max_size=20,
+                    timeout=15.0,
                     check=check_fn,
                     open=True,
                 )

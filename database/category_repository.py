@@ -15,7 +15,7 @@ from analyzer.search_models import (
     SearchResult,
     SearchTask,
 )
-from database import db_manager
+from database import db_manager, engine
 
 
 class CategoryValidationError(ValueError):
@@ -105,6 +105,15 @@ def _get_conn(conn: Optional[sqlite3.Connection] = None) -> Tuple[sqlite3.Connec
     return db_manager._get_connection(), False
 
 
+def _close_conn(c, is_external: bool) -> None:
+    """Close connection if opened locally in PostgreSQL mode."""
+    if not is_external and engine.is_postgres():
+        try:
+            c.close()
+        except Exception:
+            pass
+
+
 # =========================================================================
 # TREE REVISION MANAGEMENT
 # =========================================================================
@@ -124,8 +133,7 @@ def get_tree_revision(conn: Optional[sqlite3.Connection] = None) -> int:
             return 1
         return int(row[0])
     finally:
-        if not is_external:
-            pass
+        _close_conn(c, is_external)
 
 
 def increment_tree_revision(conn: Optional[sqlite3.Connection] = None) -> int:
@@ -147,8 +155,7 @@ def increment_tree_revision(conn: Optional[sqlite3.Connection] = None) -> int:
             c.commit()
         return new_rev
     finally:
-        if not is_external:
-            pass
+        _close_conn(c, is_external)
 
 
 def _check_revision_or_raise(c: sqlite3.Connection, expected_revision: Optional[int]):
@@ -622,8 +629,7 @@ def get_category(cat_id: int, conn: Optional[sqlite3.Connection] = None) -> Opti
             keywords=row[14] or "",
         )
     finally:
-        if not is_external:
-            pass
+        _close_conn(c, is_external)
 
 
 def get_all_categories(conn: Optional[sqlite3.Connection] = None) -> List[CategoryRecord]:
@@ -679,8 +685,7 @@ def get_all_categories(conn: Optional[sqlite3.Connection] = None) -> List[Catego
             result.append(rec)
         return result
     finally:
-        if not is_external:
-            pass
+        _close_conn(c, is_external)
 
 
 def get_categories_by_parent(parent_id: Optional[int], conn: Optional[sqlite3.Connection] = None) -> List[CategoryRecord]:
@@ -822,8 +827,7 @@ def get_query_variants(category_id: int, conn: Optional[sqlite3.Connection] = No
             for r in rows
         ]
     finally:
-        if not is_external:
-            pass
+        _close_conn(c, is_external)
 
 
 # =========================================================================
@@ -845,8 +849,7 @@ def get_sibling_state(parent_id: Optional[int], conn: Optional[sqlite3.Connectio
             for r in rows
         }
     finally:
-        if not is_external:
-            pass
+        _close_conn(c, is_external)
 
 
 def save_sibling_state(
@@ -926,8 +929,7 @@ def get_attempt_state(category_id: int, conn: Optional[sqlite3.Connection] = Non
             "cooldown_until": float(row[4]),
         }
     finally:
-        if not is_external:
-            pass
+        _close_conn(c, is_external)
 
 
 def get_all_attempt_states(conn: Optional[sqlite3.Connection] = None) -> Dict[int, Dict[str, Any]]:
@@ -951,8 +953,7 @@ def get_all_attempt_states(conn: Optional[sqlite3.Connection] = None) -> Dict[in
             for r in rows
         }
     finally:
-        if not is_external:
-            pass
+        _close_conn(c, is_external)
 
 
 def record_category_attempt(
@@ -1083,8 +1084,7 @@ def get_search_task(task_id: str, conn: Optional[sqlite3.Connection] = None) -> 
             result_payload=result_payload,
         )
     finally:
-        if not is_external:
-            pass
+        _close_conn(c, is_external)
 
 
 def get_due_search_tasks(now: float, limit: int = 10, conn: Optional[sqlite3.Connection] = None) -> List[SearchTask]:
@@ -1130,8 +1130,7 @@ def get_due_search_tasks(now: float, limit: int = 10, conn: Optional[sqlite3.Con
             ))
         return tasks
     finally:
-        if not is_external:
-            pass
+        _close_conn(c, is_external)
 
 
 def get_all_search_tasks(limit: int = 100, conn: Optional[sqlite3.Connection] = None) -> List[SearchTask]:
@@ -1176,8 +1175,7 @@ def get_all_search_tasks(limit: int = 100, conn: Optional[sqlite3.Connection] = 
             ))
         return tasks
     finally:
-        if not is_external:
-            pass
+        _close_conn(c, is_external)
 
 
 def update_search_task_state(

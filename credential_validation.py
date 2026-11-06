@@ -203,18 +203,34 @@ def validate_bot_token(token: str) -> Tuple[str, str]:
 
 def get_user_auth_version(username: str, conn: sqlite3.Connection = None) -> int:
     """Return current auth version for username (used for session revocation)."""
+    if engine.is_postgres():
+        try:
+            from database.cache import get_fast_cache
+            cached = get_fast_cache().get_setting(f"_auth_version_{username}")
+            if cached is not None:
+                return int(cached)
+        except Exception:
+            pass
+
     close_at_end = conn is None
     connection = conn if conn is not None else db_manager._get_connection()
     try:
         cur = connection.cursor()
         cur.execute("SELECT value FROM runtime_state WHERE key = ?", (f"auth_version_{username}",))
         row = cur.fetchone()
+        val = 1
         if row and row[0]:
             try:
-                return int(row[0])
+                val = int(row[0])
             except ValueError:
+                val = 1
+        if engine.is_postgres():
+            try:
+                from database.cache import get_fast_cache
+                get_fast_cache().set_setting(f"_auth_version_{username}", val, ttl=60.0)
+            except Exception:
                 pass
-        return 1
+        return val
     finally:
         if close_at_end and engine.is_postgres():
             connection.close()
@@ -239,6 +255,12 @@ def invalidate_user_sessions(username: str) -> int:
             (now, username, str(new_version))
         )
         conn.commit()
+        if engine.is_postgres():
+            try:
+                from database.cache import get_fast_cache
+                get_fast_cache().set_setting(f"_auth_version_{username}", new_version, ttl=60.0)
+            except Exception:
+                pass
         return new_version
     finally:
         if engine.is_postgres():

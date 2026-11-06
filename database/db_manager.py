@@ -72,6 +72,9 @@ class _PGConnectionProxy:
                 pass
         self.close()
 
+    def __del__(self):
+        self.close()
+
     def __getattr__(self, name):
         return getattr(self._conn, name)
 
