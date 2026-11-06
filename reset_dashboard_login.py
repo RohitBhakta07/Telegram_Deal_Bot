@@ -16,7 +16,7 @@ def main():
         print("Error: enter a valid login ID of at most 254 characters.")
         return 1
 
-    password = getpass.getpass("New password (minimum 12 characters, letter + number): ")
+    password = getpass.getpass("New password (minimum 8 characters, letter + number): ")
     confirmation = getpass.getpass("Confirm new password: ")
     valid, validation_message = db_manager.validate_admin_password(password)
     if not valid:

@@ -86,6 +86,11 @@ def decrypt_secret(value):
     raise SecretConfigurationError("Credential is not encrypted.")
 
 
+# Aliases for Task 6 and cloud sync
+encrypt_credential = encrypt_secret
+decrypt_credential = decrypt_secret
+
+
 def set_secret(key, value):
     """Encrypt and persist one approved credential; plaintext is never stored."""
     if key not in SENSITIVE_SETTING_KEYS:

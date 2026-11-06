@@ -38,6 +38,31 @@ _SYNC_TIMEOUT = 90
 _session_lock = threading.Lock()
 _cleanup_tasks = set()
 
+def save_string_session(session_string: str) -> None:
+    """Encrypt and store Telethon string session into database settings table."""
+    if not session_string:
+        return
+    import secret_store
+    from database import db_manager
+    encrypted = secret_store.encrypt_credential(session_string)
+    db_manager.update_setting("telethon_string_session", encrypted)
+    logger.info("Telethon string session encrypted and saved to database settings.")
+
+
+def load_string_session() -> str | None:
+    """Retrieve and decrypt Telethon string session from database settings table."""
+    import secret_store
+    from database import db_manager
+    encrypted = db_manager.get_setting("telethon_string_session")
+    if not encrypted:
+        return None
+    try:
+        return secret_store.decrypt_credential(encrypted)
+    except Exception as e:
+        logger.warning(f"Failed to decrypt telethon_string_session from database: {e}")
+        return None
+
+
 def _resolve_session_file(session_path):
     """Return a Telethon session *file prefix*, never a directory."""
     if not session_path:
@@ -186,7 +211,13 @@ async def _run_async(original_link):
         if not api_id or not api_hash:
             logger.warning("[ExtraPe] API_ID/API_HASH missing; userbot disabled. Save both in dashboard Settings.")
             return original_link
-        client = TelegramClient(_session_file, api_id, api_hash)
+        string_token = load_string_session()
+        if string_token:
+            from telethon.sessions import StringSession
+            session_target = StringSession(string_token)
+        else:
+            session_target = _session_file
+        client = TelegramClient(session_target, api_id, api_hash)
         return await asyncio.wait_for(
             _convert_link(client, original_link), timeout=_REQUEST_TIMEOUT,
         )

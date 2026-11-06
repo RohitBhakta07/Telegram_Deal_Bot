@@ -26,10 +26,48 @@ class WorkerLock:
         self.lock_path = self.lock_dir / lock_filename
         self._file = None
         self._acquired = False
+        self._pg_conn = None
+        self._pg_lock_id = 0x4445414C
 
     def acquire(self) -> bool:
         if self._acquired:
             return True
+
+        from database import engine
+
+        if engine.is_postgres():
+            try:
+                if hasattr(engine, "connect_postgres"):
+                    self._pg_conn = engine.connect_postgres()
+                elif hasattr(engine, "get_db_connection"):
+                    conn_or_ctx = engine.get_db_connection()
+                    self._pg_conn = conn_or_ctx.__enter__() if hasattr(conn_or_ctx, "__enter__") else conn_or_ctx
+                cur = self._pg_conn.cursor()
+                cur.execute("SELECT pg_try_advisory_lock(%s)", (self._pg_lock_id,))
+                row = cur.fetchone()
+                if not row or not row[0]:
+                    try:
+                        self._pg_conn.close()
+                    except Exception:
+                        pass
+                    self._pg_conn = None
+                    raise WorkerAlreadyRunningError(
+                        "Another worker instance holds the database advisory lock."
+                    )
+                self._acquired = True
+                return True
+            except WorkerAlreadyRunningError:
+                raise
+            except Exception as e:
+                if self._pg_conn:
+                    try:
+                        self._pg_conn.close()
+                    except Exception:
+                        pass
+                    self._pg_conn = None
+                raise WorkerAlreadyRunningError(
+                    f"Failed to acquire PostgreSQL advisory lock: {e}"
+                ) from e
 
         self.lock_dir.mkdir(parents=True, exist_ok=True)
         try:
@@ -78,7 +116,21 @@ class WorkerLock:
             raise WorkerAlreadyRunningError(f"Failed to acquire worker lock: {e}") from e
 
     def release(self):
-        if not self._acquired or not self._file:
+        if not self._acquired:
+            return
+
+        if self._pg_conn:
+            try:
+                cur = self._pg_conn.cursor()
+                cur.execute("SELECT pg_advisory_unlock(%s)", (self._pg_lock_id,))
+                self._pg_conn.close()
+            except Exception:
+                pass
+            finally:
+                self._pg_conn = None
+                self._acquired = False
+
+        if not self._file:
             return
 
         try:

@@ -24,6 +24,11 @@ os.environ["ENCRYPTION_KEY"] = "t" * 64
 os.environ["FLASK_SECRET_KEY"] = "f" * 64
 os.environ["DEAL_HUNTER_ENV_FILE"] = str(_test_path / ".env")
 os.environ["DEAL_HUNTER_DATA_DIR"] = str(_test_path / "data")
+os.environ.pop("SUPABASE_DB_URL", None)
+os.environ.pop("DATABASE_URL", None)
+
+import runtime_env
+runtime_env.LEGACY_ENV_PATH = _test_path / ".legacy_missing.env"
 
 # Create isolated test environment file
 (_test_path / ".env").write_text(
@@ -37,6 +42,13 @@ db_manager.DB_PATH = str(_test_path / "test_bot_data.db")
 db_manager.init_db()
 
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def clean_postgres_test_env(monkeypatch):
+    """Ensure automated tests run against local SQLite fallback without live remote PostgreSQL."""
+    monkeypatch.delenv("SUPABASE_DB_URL", raising=False)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
 
 
 class SecretDbHelper:

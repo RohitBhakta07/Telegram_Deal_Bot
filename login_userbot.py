@@ -58,6 +58,17 @@ async def main():
     print("🎉 LOGIN SUCCESSFUL / VERIFIED!")
     print(f"Logged in as: {me.first_name} {me.last_name or ''} (@{me.username or 'NoUsername'})")
     print(f"Session saved securely at: {session_file}.session")
+
+    try:
+        from telethon.sessions import StringSession
+        from userbot.extrape_agent import save_string_session
+        session_str = StringSession.save(client.session)
+        if session_str:
+            save_string_session(session_str)
+            print("☁️ Cloud Sync: Telegram session encrypted & saved to database for multi-device portability!")
+    except Exception as e:
+        print(f"⚠️ Note: Cloud session sync skipped ({e}).")
+
     print("="*50)
     print("💡 Ab aap apna main.py chala sakte hain, userbot perfectly links generate karega!")
 

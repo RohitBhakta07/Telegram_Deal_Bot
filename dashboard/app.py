@@ -40,6 +40,7 @@ def _is_rate_limited(key, max_attempts=5, window_seconds=60):
     """Return True if key (IP or user) has exceeded max attempts in the time window, persisted via SQLite."""
     now = time_module.time()
     cutoff = now - window_seconds
+    conn = None
     try:
         conn = db_manager._get_connection()
         cur = conn.cursor()
@@ -68,6 +69,12 @@ def _is_rate_limited(key, max_attempts=5, window_seconds=60):
                 return True
             timestamps.append(now)
             return False
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
 
 # 🛡️ SECURITY: CSRF token management
@@ -402,7 +409,7 @@ def save_settings():
             flash(f"Settings save failed: {exc}", 'error')
             return redirect(url_for('settings'))
         except Exception as exc:
-            auth_logger.error("Secure settings save failed (%s)", type(exc).__name__)
+            auth_logger.error("Secure settings save failed (%s): %s", type(exc).__name__, exc)
             flash("Settings could not be saved. Check database access; no secret values were logged.", 'error')
             return redirect(url_for('settings'))
 

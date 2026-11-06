@@ -47,7 +47,7 @@
           <div class="history-meta flex items-center gap-3 text-xs text-slate-400">
             <span class="font-medium">{{ category }}</span>
             <span>•</span>
-            <span class="font-mono">{{ timestamp[:16] if timestamp else '—' }}</span>
+            <span class="font-mono">{{ (timestamp|string)[:16] if timestamp else '—' }}</span>
           </div>
           <div class="history-actions flex items-center gap-2 mt-1">
             <!-- Copy Original Link -->

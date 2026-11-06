@@ -8,7 +8,7 @@ from typing import Dict, Tuple
 
 import requests
 
-from database import db_manager
+from database import db_manager, engine
 from secret_store import (
     ENCRYPTED_PREFIX,
     SENSITIVE_SETTING_KEYS,
@@ -38,7 +38,7 @@ def save_credentials_atomic(secrets_dict: Dict[str, str], actor: str = "admin") 
     from credential_recovery import require_usable_key
     require_usable_key()
 
-    # Step 2: Atomic commit to SQLite
+    # Step 2: Atomic commit to database
     conn = db_manager._get_connection()
     try:
         cur = conn.cursor()
@@ -77,6 +77,9 @@ def save_credentials_atomic(secrets_dict: Dict[str, str], actor: str = "admin") 
     except Exception as e:
         conn.rollback()
         raise e
+    finally:
+        if engine.is_postgres():
+            conn.close()
 
 
 def clear_secret_atomic(key: str, actor: str = "admin") -> bool:
@@ -112,52 +115,63 @@ def clear_secret_atomic(key: str, actor: str = "admin") -> bool:
     except Exception as e:
         conn.rollback()
         raise e
+    finally:
+        if engine.is_postgres():
+            conn.close()
 
 
 def record_credential_check(key: str, state: str, sanitized_code: str):
     """Update check state and timestamp for a credential."""
     conn = db_manager._get_connection()
-    cur = conn.cursor()
-    now = time.time()
-    cur.execute("SELECT version FROM credential_checks WHERE credential_key = ?", (key,))
-    row = cur.fetchone()
-    version = row[0] if row else 1
+    try:
+        cur = conn.cursor()
+        now = time.time()
+        cur.execute("SELECT version FROM credential_checks WHERE credential_key = ?", (key,))
+        row = cur.fetchone()
+        version = row[0] if row else 1
 
-    cur.execute(
-        "INSERT INTO credential_checks (credential_key, version, state, checked_at, sanitized_code) "
-        "VALUES (?, ?, ?, ?, ?) "
-        "ON CONFLICT(credential_key) DO UPDATE SET "
-        "state = excluded.state, checked_at = excluded.checked_at, sanitized_code = excluded.sanitized_code",
-        (key, version, state, now, sanitized_code)
-    )
-    conn.commit()
+        cur.execute(
+            "INSERT INTO credential_checks (credential_key, version, state, checked_at, sanitized_code) "
+            "VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT(credential_key) DO UPDATE SET "
+            "state = excluded.state, checked_at = excluded.checked_at, sanitized_code = excluded.sanitized_code",
+            (key, version, state, now, sanitized_code)
+        )
+        conn.commit()
+    finally:
+        if engine.is_postgres():
+            conn.close()
 
 
 def get_credential_status(key: str) -> dict:
     """Return status of a credential check without exposing secrets."""
     conn = db_manager._get_connection()
-    cur = conn.cursor()
-    cur.execute(
-        "SELECT version, state, checked_at, sanitized_code FROM credential_checks WHERE credential_key = ?",
-        (key,)
-    )
-    row = cur.fetchone()
-    if not row:
-        has_val = bool(db_manager.get_setting(key, ""))
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT version, state, checked_at, sanitized_code FROM credential_checks WHERE credential_key = ?",
+            (key,)
+        )
+        row = cur.fetchone()
+        if not row:
+            has_val = bool(db_manager.get_setting(key, ""))
+            return {
+                "credential_key": key,
+                "version": 1,
+                "state": "stored" if has_val else "not_configured",
+                "checked_at": 0.0,
+                "sanitized_code": "unverified",
+            }
         return {
             "credential_key": key,
-            "version": 1,
-            "state": "stored" if has_val else "not_configured",
-            "checked_at": 0.0,
-            "sanitized_code": "unverified",
+            "version": row[0],
+            "state": row[1],
+            "checked_at": row[2],
+            "sanitized_code": row[3],
         }
-    return {
-        "credential_key": key,
-        "version": row[0],
-        "state": row[1],
-        "checked_at": row[2],
-        "sanitized_code": row[3],
-    }
+    finally:
+        if engine.is_postgres():
+            conn.close()
 
 
 def validate_bot_token(token: str) -> Tuple[str, str]:
@@ -189,34 +203,43 @@ def validate_bot_token(token: str) -> Tuple[str, str]:
 
 def get_user_auth_version(username: str, conn: sqlite3.Connection = None) -> int:
     """Return current auth version for username (used for session revocation)."""
+    close_at_end = conn is None
     connection = conn if conn is not None else db_manager._get_connection()
-    cur = connection.cursor()
-    cur.execute("SELECT value FROM runtime_state WHERE key = ?", (f"auth_version_{username}",))
-    row = cur.fetchone()
-    if row and row[0]:
-        try:
-            return int(row[0])
-        except ValueError:
-            pass
-    return 1
+    try:
+        cur = connection.cursor()
+        cur.execute("SELECT value FROM runtime_state WHERE key = ?", (f"auth_version_{username}",))
+        row = cur.fetchone()
+        if row and row[0]:
+            try:
+                return int(row[0])
+            except ValueError:
+                pass
+        return 1
+    finally:
+        if close_at_end and engine.is_postgres():
+            connection.close()
 
 
 def invalidate_user_sessions(username: str) -> int:
     """Bump auth version for username, invalidating all current active sessions."""
     conn = db_manager._get_connection()
-    cur = conn.cursor()
-    now = time.time()
-    current = get_user_auth_version(username, conn=conn)
-    new_version = current + 1
-    cur.execute(
-        "INSERT INTO runtime_state (key, value, updated_at) VALUES (?, ?, ?) "
-        "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-        (f"auth_version_{username}", str(new_version), now)
-    )
-    cur.execute(
-        "INSERT INTO audit_events (timestamp, admin_identity, action, entity_id, sanitized_reason) "
-        "VALUES (?, ?, 'AUTH_REVOCATION', ?, 'password change or manual revocation')",
-        (now, username, str(new_version))
-    )
-    conn.commit()
-    return new_version
+    try:
+        cur = conn.cursor()
+        now = time.time()
+        current = get_user_auth_version(username, conn=conn)
+        new_version = current + 1
+        cur.execute(
+            "INSERT INTO runtime_state (key, value, updated_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            (f"auth_version_{username}", str(new_version), now)
+        )
+        cur.execute(
+            "INSERT INTO audit_events (timestamp, admin_identity, action, entity_id, sanitized_reason) "
+            "VALUES (?, ?, 'AUTH_REVOCATION', ?, 'password change or manual revocation')",
+            (now, username, str(new_version))
+        )
+        conn.commit()
+        return new_version
+    finally:
+        if engine.is_postgres():
+            conn.close()

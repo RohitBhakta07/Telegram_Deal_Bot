@@ -184,3 +184,272 @@ class TestPriorityWeights:
         ordered = db_manager.order_categories_by_priority(cats)
         # HIGH priority should come first
         assert ordered[0][1] == 'HighPrio'
+
+
+class TestCacheAndEngineIntegration:
+    def test_cache_preloaded_on_init_db(self, temp_db):
+        """init_db should preload settings, categories, and delivery receipts into FastCache."""
+        from database.cache import get_fast_cache
+        cache = get_fast_cache()
+        assert cache is not None
+        # Default settings should be preloaded in cache
+        assert cache.get_setting("DEFAULT_POST_FORMAT") == "hot_deal"
+
+    def test_is_link_already_sent_hits_fast_cache(self, temp_db):
+        """is_link_already_sent returns True immediately on FastCache hit without DB query."""
+        from database.cache import get_fast_cache
+        from database.outbox import extract_product_key
+        cache = get_fast_cache()
+        db_manager.add_channel("@chan1", "Channel 1")
+        url = "https://www.flipkart.com/item/p/itm12345?pid=TESTPID1"
+        pkey = extract_product_key(url)
+
+        # Before delivery, should be False
+        assert not db_manager.is_link_already_sent(url)
+
+        # Record directly in cache
+        cache.record_delivery(pkey, "@chan1")
+        # Should now be True from cache
+        assert db_manager.is_link_already_sent(url)
+
+    def test_is_link_already_sent_postgres_zero_network_miss(self, temp_db, monkeypatch):
+        """When in postgres mode, cache miss returns False immediately without DB query."""
+        from database import engine
+        monkeypatch.setattr(engine, "is_postgres", lambda: True)
+        from database.cache import get_fast_cache
+        cache = get_fast_cache()
+        cache.reset()
+
+        url = "https://www.flipkart.com/item/p/itm99999?pid=UNSEENPID"
+        # Zero-network scraping rule asserts immediate False
+        assert db_manager.is_link_already_sent(url) is False
+
+    def test_save_deal_and_record_channel_delivery_write_through(self, temp_db):
+        """save_deal and record_channel_delivery update both database and FastCache immediately."""
+        from database.cache import get_fast_cache
+        from database.outbox import extract_product_key
+        cache = get_fast_cache()
+
+        # Channel delivery write-through
+        url = "https://www.flipkart.com/item/p/itm11111?pid=WRITE1"
+        pkey = extract_product_key(url)
+        assert not cache.is_delivered(pkey, "@mychan")
+
+        db_manager.record_channel_delivery(url, "@mychan")
+        assert cache.is_delivered(pkey, "@mychan")
+
+        # Save deal write-through
+        url2 = "https://www.flipkart.com/item/p/itm22222?pid=WRITE2"
+        pkey2 = extract_product_key(url2)
+        db_manager.save_deal("Title", url2, "http://aff", "General")
+        assert cache.is_delivered(pkey2, "") or any(cache.is_delivered(pkey2, ch[0]) for ch in db_manager.get_all_channels()) or cache.is_delivered(pkey2, "@mychan")
+
+    def test_category_mutations_invalidate_cache(self, temp_db):
+        """Adding, updating, and deleting categories invalidates category cache."""
+        from database.cache import get_fast_cache
+        cache = get_fast_cache()
+        cache.set_categories([{"id": 999, "name": "Fake", "priority": "HIGH"}])
+        assert cache.get_categories() is not None
+
+        # Add category invalidates
+        cid = db_manager.add_category("NewCat", "kw", 50, "MEDIUM")
+        assert cache.get_categories() is None
+
+        # Repopulate
+        db_manager.get_all_categories()
+        assert cache.get_categories() is not None
+
+        # Update category invalidates
+        db_manager.update_category(cid, "NewCatUpdated", "kw", 60, "HIGH")
+        assert cache.get_categories() is None
+
+        # Repopulate
+        db_manager.get_all_categories()
+        assert cache.get_categories() is not None
+
+        # Delete category invalidates
+        db_manager.delete_category(cid)
+        assert cache.get_categories() is None
+
+    def test_outbox_delivery_integration_with_fast_cache(self, temp_db):
+        """Outbox delivery completion updates FastCache and is_product_delivered_to_channel uses cache."""
+        from database import outbox
+        from database.cache import get_fast_cache
+        from telegram.delivery_result import SendResult
+        cache = get_fast_cache()
+
+        pkey = "pid:OUTBOXTEST1"
+        chan = "@outbox_chan"
+        assert not outbox.is_product_delivered_to_channel(pkey, chan)
+
+        # 1. Complete claim delivered write-through
+        outbox.complete_claim_delivered(
+            product_key=pkey,
+            channel_id=chan,
+            job_id="job_test_1",
+            message_ids=[101],
+        )
+        assert cache.is_delivered(pkey, chan)
+        assert outbox.is_product_delivered_to_channel(pkey, chan)
+
+        # 2. Finish attempt outcome=delivered write-through
+        pkey2 = "pid:OUTBOXTEST2"
+        job_id = outbox.enqueue_job(
+            payload={"product_key": pkey2, "deal": {"title": "T"}},
+            channel_ids=[chan],
+        )
+        outbox.finish_attempt(
+            job_id=job_id,
+            channel_id=chan,
+            result=SendResult(outcome="delivered", message_ids=[102]),
+        )
+        assert cache.is_delivered(pkey2, chan)
+        assert outbox.is_product_delivered_to_channel(pkey2, chan)
+
+
+class TestMilestone4Remediation:
+    def test_double_query_translation_prevention(self, monkeypatch):
+        """Queries passed to _PGCursorProxy execute cleanly without double-escaping placeholders into %%s."""
+        from unittest.mock import MagicMock
+        from database.db_manager import _PGCursorProxy
+
+        mock_raw_cur = MagicMock()
+        proxy = _PGCursorProxy(mock_raw_cur)
+
+        # 1. Query already translated with _t (contains %s)
+        sql_with_percent_s = "SELECT value FROM settings WHERE key = %s"
+        proxy.execute(sql_with_percent_s, ("DEFAULT_POST_FORMAT",))
+        called_sql = mock_raw_cur.execute.call_args[0][0]
+        assert called_sql == "SELECT value FROM settings WHERE key = %s"
+        assert "%%s" not in called_sql
+
+        # 2. Query untranslated (contains ?)
+        sql_with_question_mark = "SELECT value FROM settings WHERE key = ?"
+        proxy.execute(sql_with_question_mark, ("DEFAULT_POST_FORMAT",))
+        called_sql2 = mock_raw_cur.execute.call_args[0][0]
+        assert called_sql2 == "SELECT value FROM settings WHERE key = %s"
+        assert "%%s" not in called_sql2
+
+        # 3. Executemany does not double translate
+        proxy.executemany("INSERT INTO t (col) VALUES (%s)", [("val1",), ("val2",)])
+        called_sql3 = mock_raw_cur.executemany.call_args[0][0]
+        assert called_sql3 == "INSERT INTO t (col) VALUES (%s)"
+
+    def test_outbox_connection_pool_no_leak(self, monkeypatch):
+        """Consecutive outbox calls must close connections and return them to pool without leak."""
+        from unittest.mock import MagicMock
+        from database import engine, outbox
+
+        class MockPool:
+            def __init__(self, capacity=10):
+                self.capacity = capacity
+                self.checked_out = 0
+            def getconn(self):
+                if self.checked_out >= self.capacity:
+                    raise RuntimeError("POOL EXHAUSTION! All connections checked out and not returned.")
+                self.checked_out += 1
+                mock_conn = MagicMock()
+                mock_cur = MagicMock()
+                mock_cur.fetchall.return_value = []
+                mock_conn.cursor.return_value = mock_cur
+                return mock_conn
+            def putconn(self, conn):
+                self.checked_out -= 1
+
+        pool = MockPool(capacity=5)
+        monkeypatch.setattr(engine, "_pg_pool", pool)
+        monkeypatch.setattr(engine, "is_postgres", lambda: True)
+
+        # Execute 25 consecutive outbox calls (more than capacity 5)
+        for _ in range(25):
+            outbox.get_unresolved_claims()
+
+        assert pool.checked_out == 0
+
+    def test_pg_connection_proxy_rollback_on_close(self):
+        """_PGConnectionProxy.close() safely rolls back transactions to avoid pool poisoning."""
+        from unittest.mock import MagicMock
+        from database.db_manager import _PGConnectionProxy
+
+        mock_conn = MagicMock()
+        mock_pool = MagicMock()
+        proxy = _PGConnectionProxy(mock_conn, mock_pool)
+
+        try:
+            try:
+                raise ValueError("Simulated DB failure")
+            finally:
+                proxy.close()
+        except ValueError:
+            pass
+
+        assert mock_conn.rollback.called
+        assert mock_pool.putconn.called
+
+    def test_is_link_already_sent_postgres_legacy_unchannelized_deal(self, temp_db, monkeypatch):
+        """is_link_already_sent identifies deals saved without channel_id in PostgreSQL mode."""
+        from database import engine
+        from database.cache import get_fast_cache
+
+        cache = get_fast_cache()
+        cache.reset()
+        cache.set_setting("_active_channels", [("@active_chan", "Active Channel")])
+
+        url = "https://www.flipkart.com/item/p/itm123?pid=UNCHANNELIZED1"
+        # 1. Save deal without channel_id (writes through cache.record_delivery(pkey, ""))
+        db_manager.save_deal("Test Deal", url, "http://aff", "General")
+
+        # 2. Switch to PostgreSQL mode with zero-network scraping rule
+        monkeypatch.setattr(engine, "is_postgres", lambda: True)
+
+        def fail_if_db_called(*args, **kwargs):
+            raise AssertionError("Database should not be queried in PostgreSQL scraping mode!")
+        monkeypatch.setattr(db_manager, "_get_connection", fail_if_db_called)
+
+        assert db_manager.is_link_already_sent(url) is True
+
+    def test_resolve_claim_suppress_write_through(self, temp_db):
+        """resolve_claim with action='suppress' executes cleanly and records delivery in FastCache."""
+        from database import outbox
+        from database.cache import get_fast_cache
+
+        cache = get_fast_cache()
+        cache.reset()
+
+        pkey = "pid:SUPPRESS_TEST_1"
+        chan = "@suppress_chan"
+        success = outbox.resolve_claim(pkey, chan, "suppress", "Operator duplicate suppression", "operator_1")
+        assert success is True
+        assert cache.is_delivered(pkey, chan)
+
+    def test_tracking_params_lowercase_and_pid_case_insensitivity(self):
+        """Affiliate click tracking params are stripped regardless of case, and PID is extracted case-insensitively."""
+        from database.outbox import extract_product_key
+
+        # CamelCase affiliate tracking parameter
+        u1 = "https://example.com/item?affExtParam1=click_111"
+        u2 = "https://example.com/item?affExtParam1=click_222"
+        assert extract_product_key(u1) == extract_product_key(u2)
+
+        # Upper case PID
+        u_upper_pid = "https://www.flipkart.com/item?PID=UPPER123"
+        assert extract_product_key(u_upper_pid) == "pid:UPPER123"
+
+        # Query param sorting
+        u_sort1 = "https://example.com/item?b=2&a=1"
+        u_sort2 = "https://example.com/item?a=1&b=2"
+        assert extract_product_key(u_sort1) == extract_product_key(u_sort2)
+
+    def test_channel_mutations_synchronize_cache(self, temp_db):
+        """add_channel and delete_channel synchronize _active_channels in FastCache."""
+        from database.cache import get_fast_cache
+        cache = get_fast_cache()
+
+        db_manager.add_channel("@sync_chan", "Sync Channel")
+        chans = cache.get_setting("_active_channels")
+        assert any(c[0] == "@sync_chan" for c in chans)
+
+        db_manager.delete_channel("@sync_chan")
+        chans_after = cache.get_setting("_active_channels")
+        assert not any(c[0] == "@sync_chan" for c in chans_after)
+

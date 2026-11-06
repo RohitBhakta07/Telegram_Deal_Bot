@@ -6,21 +6,25 @@ from analyzer.query_builder import build_queries
 
 
 def register_category_editor(app, login_required, csrf_required):
-    def snapshot():
-        conn = db_manager._get_connection()
-        # One consistent snapshot; do not close a caller-owned transaction.
-        tree = repo.get_category_tree(conn=conn)
-        nodes = []
-        for node in tree.nodes.values():
-            item = node.to_dict()
-            path = tree.resolve_path(node.id)
-            item.update(effective_min_discount=path.effective_min_discount,
-                        discount_source_id=path.discount_source_id,
-                        reachable=path.effective_reachable,
-                        blocked_reason=path.blocked_reason,
-                        preview_queries=[q.query_text for q in build_queries(path)])
-            nodes.append(item)
-        return {'nodes': nodes, 'revision': repo.get_tree_revision(conn)}
+    def snapshot(conn=None):
+        close_at_end = conn is None
+        c = conn if conn is not None else db_manager._get_connection()
+        try:
+            tree = repo.get_category_tree(conn=c)
+            nodes = []
+            for node in tree.nodes.values():
+                item = node.to_dict()
+                path = tree.resolve_path(node.id)
+                item.update(effective_min_discount=path.effective_min_discount,
+                            discount_source_id=path.discount_source_id,
+                            reachable=path.effective_reachable,
+                            blocked_reason=path.blocked_reason,
+                            preview_queries=[q.query_text for q in build_queries(path)])
+                nodes.append(item)
+            return {'nodes': nodes, 'revision': repo.get_tree_revision(c)}
+        finally:
+            if close_at_end:
+                c.close()
 
     def mutate(operation):
         data = request.get_json(silent=True)
@@ -33,7 +37,7 @@ def register_category_editor(app, login_required, csrf_required):
                 raise repo.CategoryValidationError('Reload the editor to obtain its current revision.')
             repo._check_revision_or_raise(conn, data['revision'])
             result = operation(data, conn)
-            state = snapshot()
+            state = snapshot(conn=conn)
             conn.commit()
             return jsonify(**state, **result)
         except repo.StaleRevisionError as exc:
@@ -46,6 +50,8 @@ def register_category_editor(app, login_required, csrf_required):
             conn.rollback()
             app.logger.exception('Category editor mutation failed')
             return jsonify(error='Unable to save the change. No changes were committed.'), 500
+        finally:
+            conn.close()
 
     @app.route('/category/editor/state')
     @login_required
@@ -53,12 +59,14 @@ def register_category_editor(app, login_required, csrf_required):
         conn = db_manager._get_connection()
         try:
             conn.execute('BEGIN')
-            result = snapshot()
+            result = snapshot(conn=conn)
             conn.commit()
             return jsonify(result)
         except Exception:
             conn.rollback()
             raise
+        finally:
+            conn.close()
 
     @app.route('/category/editor/save', methods=['POST'])
     @login_required
