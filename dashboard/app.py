@@ -469,13 +469,21 @@ from analyzer.search_models import TrendSnapshot
 from database.category_repository import CategoryValidationError, StaleRevisionError
 
 
-def _flatten_category_tree(tree: CategoryTree) -> list:
+def _flatten_category_tree(tree: CategoryTree, conn=None) -> list:
     """Perform iterative depth-first traversal of the tree to produce a flattened list for Jinja rendering.
 
     Avoids template recursion limits and supports arbitrary depth.
     """
     roots = tree.get_roots()
     flattened = []
+    attempt_states = category_repository.get_all_attempt_states(conn=conn)
+    default_attempt_state = {
+        "last_attempt_at": 0.0,
+        "attempt_count": 0,
+        "success_count": 0,
+        "consecutive_failures": 0,
+        "cooldown_until": 0.0,
+    }
 
     # Stack holds (node, depth, path_names)
     stack = [(root, 0, [root.name]) for root in reversed(roots)]
@@ -489,7 +497,7 @@ def _flatten_category_tree(tree: CategoryTree) -> list:
 
         res_path = tree.resolve_path(node.id)
         cands = build_queries(res_path)
-        attempt_state = category_repository.get_attempt_state(node.id)
+        attempt_state = attempt_states.get(node.id, default_attempt_state)
         children = tree.get_children(node.id)
 
         flattened.append({
@@ -527,8 +535,8 @@ def categories():
         initial_state = get_category_editor_snapshot(conn=conn)
         all_categories = category_repository.get_all_categories(conn=conn)
         tree = CategoryTree(all_categories)
-        tree_nodes = _flatten_category_tree(tree)
-        unresolved_claims = get_unresolved_claims()
+        tree_nodes = _flatten_category_tree(tree, conn=conn)
+        unresolved_claims = get_unresolved_claims(conn=conn)
     finally:
         conn.close()
 

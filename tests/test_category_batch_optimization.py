@@ -115,3 +115,43 @@ def test_discount_nearest_ancestor_with_subchildren(store):
     # 4. Embroidered inherits 75% from its nearest ancestor Oversized!
     assert tree.resolve_path(embroidered).effective_min_discount == 75
     assert tree.resolve_path(embroidered).discount_source_id == oversized
+
+
+def test_flatten_category_tree_uses_bulk_attempt_states(store, monkeypatch):
+    from dashboard.app import _flatten_category_tree
+    from analyzer.category_tree import CategoryTree
+
+    root = repo.add_category("Mans", search_role="group")
+    repo.add_categories_batch(["Shirts", "Jeans", "Shoes", "Jackets"], parent_id=root)
+
+    tree = repo.get_category_tree()
+    assert len(tree.nodes) == 5
+
+    def fail_on_individual_query(*args, **kwargs):
+        raise AssertionError("get_attempt_state called individually (N+1 query detected)!")
+
+    monkeypatch.setattr(repo, "get_attempt_state", fail_on_individual_query)
+
+    conn = db_manager._get_connection()
+    try:
+        flattened = _flatten_category_tree(tree, conn=conn)
+        assert len(flattened) == 5
+        names = {item["node"].name for item in flattened}
+        assert names == {"Mans", "Shirts", "Jeans", "Shoes", "Jackets"}
+    finally:
+        conn.close()
+
+
+def test_get_unresolved_claims_accepts_and_preserves_connection(store):
+    from database import outbox
+    conn = db_manager._get_connection()
+    try:
+        claims = outbox.get_unresolved_claims(conn=conn)
+        assert isinstance(claims, list)
+        # Connection should remain open and usable by caller
+        cur = conn.cursor()
+        cur.execute("SELECT 1")
+        assert cur.fetchone()[0] == 1
+    finally:
+        conn.close()
+

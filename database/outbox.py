@@ -938,12 +938,12 @@ def resolve_claim(
     return False
 
 
-def get_unresolved_claims() -> List[Dict[str, Any]]:
+def get_unresolved_claims(conn: Optional[Any] = None) -> List[Dict[str, Any]]:
     """Retrieve all claims currently in delivery_unknown state for operator reconciliation."""
-    conn = db_manager._get_connection()
+    c = conn if conn is not None else db_manager._get_connection()
     try:
-        _ensure_claims_table(conn)
-        cur = conn.cursor()
+        _ensure_claims_table(c)
+        cur = c.cursor()
         cur.execute(_t("""
             SELECT product_key, channel_id, job_id, state, claimed_at, updated_at, last_error
             FROM publication_claims
@@ -963,4 +963,5 @@ def get_unresolved_claims() -> List[Dict[str, Any]]:
             for r in cur.fetchall()
         ]
     finally:
-        conn.close()
+        if conn is None:
+            c.close()
