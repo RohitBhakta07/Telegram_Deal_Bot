@@ -29,18 +29,25 @@ def finish(task, now, status='success'):
     record_result(task.id, SearchResult(status=status, error_code='timeout' if status != 'success' else None), now=now)
 
 
-def test_default_discount_is_null_and_first_explicit_locks(store):
+def test_default_discount_is_null_and_nearest_ancestor_wins(store):
     root = repo.add_category('Fashion')
     shoes = repo.add_category('Shoes', parent_id=root, search_role='product', min_discount=60)
     nike = repo.add_category('Nike', parent_id=shoes, search_role='brand', min_discount=40)
     assert repo.get_category(root).min_discount is None
-    assert repo.get_category_tree().resolve_path(nike).effective_min_discount == 60
-    repo.update_category(shoes, min_discount=None)
+    # Nearest explicit value (Nike's own 40) overrides parent Shoes' 60
     assert repo.get_category_tree().resolve_path(nike).effective_min_discount == 40
+    # When Nike is default (None), it inherits from nearest parent Shoes (60)
     repo.update_category(nike, min_discount=None)
     assert repo.get_category_tree().resolve_path(nike).effective_min_discount == 60
+    # When Shoes is also default (None), it falls back to global default (60)
+    repo.update_category(shoes, min_discount=None)
+    assert repo.get_category_tree().resolve_path(nike).effective_min_discount == 60
+    # When Root is set to 0, Nike inherits from Root (0)
     repo.update_category(root, min_discount=0)
     assert repo.get_category_tree().resolve_path(nike).effective_min_discount == 0
+    # When Nike explicitly sets 75, it overrides Root's 0
+    repo.update_category(nike, min_discount=75)
+    assert repo.get_category_tree().resolve_path(nike).effective_min_discount == 75
     db_manager.init_db()
     assert repo.get_category(shoes).min_discount is None
 
@@ -254,7 +261,9 @@ def test_trend_preview_descends_exact_parent_and_reports_blocked_or_unmatched(cl
                            headers={'X-CSRF-Token':'editor-test-csrf'}).json
     result = preview('Running shoes')
     assert {r['endpoint_id'] for r in result['routes']} == {nike, adidas}
-    assert all(r['min_discount'] == 60 and r['discount_source'] == 'Running' for r in result['routes'])
+    route_by_id = {r['endpoint_id']: r for r in result['routes']}
+    assert route_by_id[nike]['min_discount'] == 60 and route_by_id[nike]['discount_source'] == 'Running'
+    assert route_by_id[adidas]['min_discount'] == 20 and route_by_id[adidas]['discount_source'] == 'Adidas'
     repo.set_enabled(adidas, False)
     assert preview('Adidas running shoes')['outcome'] == 'blocked'
     assert preview('Adidas running shoes')['routes'] == []

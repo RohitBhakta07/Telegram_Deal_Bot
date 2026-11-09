@@ -82,8 +82,11 @@ def sync_query_variants(category_id, variants, conn=None):
                 c.execute('UPDATE category_query_variants SET query_text=?, enabled=? WHERE id=?',
                           (text, int(enabled), ident))
             else:
-                ident = c.execute('INSERT INTO category_query_variants(category_id,query_text,enabled,created_at) VALUES(?,?,?,?)',
-                                  (category_id, text, int(enabled), time.time())).lastrowid
+                cur_v = c.cursor()
+                cur_v.execute('INSERT INTO category_query_variants(category_id,query_text,enabled,created_at) VALUES(?,?,?,?) RETURNING id',
+                              (category_id, text, int(enabled), time.time()))
+                row_v = cur_v.fetchone()
+                ident = row_v[0] if row_v else getattr(cur_v, "lastrowid", None)
             retained.add(ident)
         for ident in old.keys() - retained:
             c.execute('DELETE FROM category_query_variants WHERE id=?', (ident,))
@@ -127,7 +130,13 @@ def get_tree_revision(conn: Optional[sqlite3.Connection] = None) -> int:
         row = cur.fetchone()
         if not row:
             now = time.time()
-            cur.execute("INSERT OR REPLACE INTO tree_metadata (key, value, updated_at) VALUES ('revision', '1', ?)", (now,))
+            cur.execute("""
+                INSERT INTO tree_metadata (key, value, updated_at)
+                VALUES ('revision', '1', ?)
+                ON CONFLICT(key) DO UPDATE SET
+                    value = '1',
+                    updated_at = excluded.updated_at
+            """, (now,))
             if not is_external:
                 c.commit()
             return 1
@@ -318,13 +327,15 @@ def add_category(
                 search_role, search_text, aliases, query_mode,
                 quality_priority_weight, post_format_mode
             ) VALUES (?, ?, ?, 'MEDIUM', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            RETURNING id
         """, (
             name_clean, keywords, validate_discount(min_discount), post_format,
             parent_id, 1 if enabled else 0, 1 if children_enabled else 0,
             prio_val, role_val, stext, aliases_json, qmode_val,
             int(q_weight), pf_mode_val
         ))
-        new_id = cur.lastrowid
+        row = cur.fetchone()
+        new_id = row[0] if row else getattr(cur, "lastrowid", None)
 
         if variants is None and keywords:
             variants = split_keywords(keywords)
@@ -349,6 +360,118 @@ def add_category(
         if not is_external:
             c.rollback()
         raise
+    finally:
+        _close_conn(c, is_external)
+
+
+def add_categories_batch(
+    names: List[str],
+    parent_id: Optional[int] = None,
+    search_role: str = "product",
+    priority_weight: Optional[int] = None,
+    min_discount: Optional[int] = None,
+    post_format: str = "default",
+    post_format_mode: str = "inherit",
+    quality_priority_weight: Optional[int] = None,
+    enabled: bool = True,
+    children_enabled: bool = True,
+    expected_revision: Optional[int] = None,
+    conn: Optional[sqlite3.Connection] = None,
+) -> List[int]:
+    """Add multiple category nodes under parent_id in a single atomic transaction.
+
+    Performs pre-validation (parent existence, cycle checks, sibling deduplication)
+    once for the entire batch, pipelining inserts and bumping tree revision only once.
+    """
+    clean_names: List[str] = []
+    seen: Set[str] = set()
+    for raw_name in names:
+        cname = (raw_name or "").strip()
+        if cname:
+            key = normalized_name(cname)
+            if key and key not in seen:
+                seen.add(key)
+                clean_names.append(cname[:120])
+        if len(clean_names) >= 100:
+            break
+
+    if not clean_names:
+        return []
+
+    prio_val = _validate_priority_weight(priority_weight)
+    role_val = _validate_search_role(search_role)
+    pf_mode_val = _validate_post_format_mode(post_format_mode)
+    disc_val = validate_discount(min_discount)
+
+    c, is_external = _get_conn(conn)
+    try:
+        if not is_external:
+            c.execute("BEGIN IMMEDIATE")
+        _check_revision_or_raise(c, expected_revision)
+        _check_parent_and_cycles(c, None, parent_id)
+
+        # Quality priority weight fallback: inherit from parent or default to 2
+        q_weight = quality_priority_weight
+        cur = c.cursor()
+        if q_weight is None:
+            if parent_id is not None:
+                cur.execute("SELECT quality_priority_weight FROM categories WHERE id = ?", (parent_id,))
+                p_row = cur.fetchone()
+                q_weight = p_row[0] if p_row else 2
+            else:
+                q_weight = 2
+
+        # Check existing siblings once
+        if parent_id is None:
+            cur.execute("SELECT name FROM categories WHERE parent_id IS NULL")
+        else:
+            cur.execute("SELECT name FROM categories WHERE parent_id = ?", (parent_id,))
+        existing_sibling_keys = {normalized_name(r[0]) for r in cur.fetchall()}
+
+        to_insert = [n for n in clean_names if normalized_name(n) not in existing_sibling_keys]
+        if not to_insert:
+            if not is_external:
+                c.commit()
+            return []
+
+        added_ids: List[int] = []
+        aliases_json = json.dumps([])
+        for name_clean in to_insert:
+            stext = name_clean if role_val != "group" else ""
+            cur.execute("""
+                INSERT INTO categories (
+                    name, keywords, min_discount, priority, post_format,
+                    parent_id, enabled, children_enabled, priority_weight,
+                    search_role, search_text, aliases, query_mode,
+                    quality_priority_weight, post_format_mode
+                ) VALUES (?, ?, ?, 'MEDIUM', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                RETURNING id
+            """, (
+                name_clean, "", disc_val, post_format,
+                parent_id, 1 if enabled else 0, 1 if children_enabled else 0,
+                prio_val, role_val, stext, aliases_json, "compose",
+                int(q_weight), pf_mode_val
+            ))
+            row = cur.fetchone()
+            new_id = row[0] if row else getattr(cur, "lastrowid", None)
+            if new_id is not None:
+                added_ids.append(new_id)
+
+        increment_tree_revision(c)
+        try:
+            from database.cache import get_fast_cache
+            get_fast_cache().invalidate_categories()
+        except Exception:
+            pass
+        if not is_external:
+            c.commit()
+        return added_ids
+    except Exception:
+        if not is_external:
+            c.rollback()
+        raise
+    finally:
+        _close_conn(c, is_external)
 
 
 def update_category(
@@ -724,8 +847,10 @@ def add_query_variant(
         cur.execute("""
             INSERT INTO category_query_variants (category_id, query_text, enabled, created_at)
             VALUES (?, ?, ?, ?)
+            RETURNING id
         """, (category_id, text_clean, 1 if enabled else 0, now))
-        var_id = cur.lastrowid
+        row = cur.fetchone()
+        var_id = row[0] if row else getattr(cur, "lastrowid", None)
         increment_tree_revision(c)
         if not is_external:
             c.commit()

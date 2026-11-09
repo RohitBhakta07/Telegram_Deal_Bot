@@ -111,17 +111,9 @@ def register_category_editor(app, login_required, csrf_required):
                 raise repo.CategoryValidationError('Parent no longer exists.')
             if not isinstance(data.get('text', ''), str):
                 raise repo.CategoryValidationError('Keywords must be text.')
-            siblings = {repo.normalized_name(n.name): n.id for n in repo.get_categories_by_parent(parent, conn=conn)}
-            added = []
-            for name in repo.split_keywords(data.get('text', '')):
-                key = repo.normalized_name(name)
-                if key in siblings:
-                    continue
-                ident = repo.add_category(name, parent_id=parent,
-                                          search_role='product' if parent is not None else 'group',
-                                          search_text=name if parent is not None else '', conn=conn)
-                siblings[key] = ident
-                added.append(ident)
+            names = repo.split_keywords(data.get('text', ''))
+            search_role = 'product' if parent is not None else 'group'
+            added = repo.add_categories_batch(names, parent_id=parent, search_role=search_role, conn=conn)
             return {'added_ids': added}
         return mutate(operation)
 

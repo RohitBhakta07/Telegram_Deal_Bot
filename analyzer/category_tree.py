@@ -85,10 +85,10 @@ class CategoryTree:
         # Inherited policies
         target = path[-1]
 
-        # First explicit value, from the root, locks the discount (0 is explicit).
+        # Nearest explicit value (from target upward) wins; if none explicit, defaults to 60.
         eff_discount = 60
         discount_source_id = None
-        for n in path:
+        for n in reversed(path):
             if n.min_discount is not None:
                 eff_discount = n.min_discount
                 discount_source_id = n.id

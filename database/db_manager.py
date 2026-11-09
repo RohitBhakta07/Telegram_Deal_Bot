@@ -41,7 +41,8 @@ class _PGConnectionProxy:
 
     def execute(self, sql, params=None):
         cur = self.cursor()
-        return cur.execute(sql, params)
+        cur.execute(sql, params)
+        return cur
 
     def commit(self):
         return self._conn.commit()
@@ -97,26 +98,34 @@ class _PGCursorProxy:
 
     def __init__(self, cursor):
         self._cursor = cursor
+        self._lastrowid = None
+
+    @property
+    def lastrowid(self):
+        return self._lastrowid
 
     def execute(self, sql, params=None):
         if sql.strip().upper() in ("BEGIN", "BEGIN IMMEDIATE"):
             if getattr(self._cursor.connection, "autocommit", False):
-                return self._cursor.execute("BEGIN")
+                self._cursor.execute("BEGIN")
             return self
         if "?" in sql and "%s" not in sql:
             translated = engine.translate_query(sql, "postgres")
         else:
             translated = sql
         if params is None:
-            return self._cursor.execute(translated)
-        return self._cursor.execute(translated, params)
+            self._cursor.execute(translated)
+        else:
+            self._cursor.execute(translated, params)
+        return self
 
     def executemany(self, sql, seq_of_params):
         if "?" in sql and "%s" not in sql:
             translated = engine.translate_query(sql, "postgres")
         else:
             translated = sql
-        return self._cursor.executemany(translated, seq_of_params)
+        self._cursor.executemany(translated, seq_of_params)
+        return self
 
     def fetchone(self):
         row = self._cursor.fetchone()

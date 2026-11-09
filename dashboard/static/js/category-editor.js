@@ -115,6 +115,7 @@
     const add = async () => {
       if (!input.value.trim() || busy) return;
       const text = input.value;
+      input.value = '';
       try { await mutate('/category/editor/children', {parent_id: parent, text}, null, 'Keywords saved. Duplicate entries were ignored.'); }
       catch (_) { input.value = text; }
     };
