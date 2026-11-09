@@ -17,8 +17,11 @@
   <div id="ce-feedback" role="status" aria-live="polite"></div>
   <section class="ce-roots" aria-label="Main categories">
     <div class="ce-section-heading">
-      <h3>Main categories</h3><button type="button" id="ce-refresh" class="ce-button ce-secondary">Refresh saved
-        tree</button>
+      <h3>Main categories</h3>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button type="button" id="ce-save-all" class="ce-button" style="display:none;background:#2563eb;color:#fff;">💾 Save all changes</button>
+        <button type="button" id="ce-refresh" class="ce-button ce-secondary">Refresh saved tree</button>
+      </div>
     </div>
     <div id="ce-root-chips" class="ce-chips"></div>
     <form id="ce-add-root" class="ce-inline-form"><label class="sr-only" for="ce-root-input">New main
@@ -61,6 +64,7 @@
     <ul>{% for item in tree_nodes %}<li>{{ item.node.name if item.node is defined else item.category.name }}</li>{%
       endfor %}</ul>
   </noscript>
+  <script type="application/json" id="ce-state">{% if initial_state is defined %}{{ initial_state | tojson }}{% else %}{}{% endif %}</script>
   <script type="application/json" id="ce-initial">{{ categories | map(attribute='name') | list | tojson }}</script>
 </section>
 <script defer src="{{ url_for('static', filename='js/category-editor.js') }}"></script>

@@ -519,19 +519,26 @@ def _flatten_category_tree(tree: CategoryTree) -> list:
 @app.route('/categories')
 @login_required
 def categories():
-    all_categories = category_repository.get_all_categories()
-    tree = CategoryTree(all_categories)
-    tree_nodes = _flatten_category_tree(tree)
-    tree_revision = category_repository.get_tree_revision()
+    from dashboard.category_editor import get_category_editor_snapshot
     from database.outbox import get_unresolved_claims
-    unresolved_claims = get_unresolved_claims()
+
+    conn = db_manager._get_connection()
+    try:
+        initial_state = get_category_editor_snapshot(conn=conn)
+        all_categories = category_repository.get_all_categories(conn=conn)
+        tree = CategoryTree(all_categories)
+        tree_nodes = _flatten_category_tree(tree)
+        unresolved_claims = get_unresolved_claims()
+    finally:
+        conn.close()
 
     return render_template(
         'categories.html',
         categories=all_categories,
         tree_nodes=tree_nodes,
-        tree_revision=tree_revision,
+        tree_revision=initial_state['revision'],
         unresolved_claims=unresolved_claims,
+        initial_state=initial_state,
     )
 
 

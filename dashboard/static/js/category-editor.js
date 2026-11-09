@@ -70,10 +70,48 @@
     for (const f of $('ce-panels').querySelectorAll('form.ce-card')) {
       if (f.dataset.dirty === 'true') drafts.set(Number(f.dataset.id), read(f));
     }
+    const saveAllBtn = $('ce-save-all');
+    if (saveAllBtn) {
+      saveAllBtn.style.display = drafts.size ? 'inline-block' : 'none';
+      saveAllBtn.textContent = `💾 Save all changes (${drafts.size})`;
+    }
   }
-  function select(id) {
+  async function saveAllDrafts() {
+    capture();
+    if (!drafts.size) return true;
+    setBusy(true);
+    try {
+      for (const [id, data] of Array.from(drafts.entries())) {
+        state = await api('/category/editor/save', {...data, revision: state.revision});
+        drafts.delete(id);
+      }
+      feedback('All changes saved successfully.');
+      render();
+      return true;
+    } catch (error) {
+      feedback(error.message, true);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function confirmSaveDrafts() {
+    capture();
+    if (!drafts.size) return true;
+    const names = Array.from(drafts.values()).map(d => d.name).join(', ');
+    const saveNow = confirm(`You have unsaved changes in: ${names}.\n\nClick OK to Save Changes now, or Cancel to discard.`);
+    if (saveNow) {
+      return await saveAllDrafts();
+    } else {
+      drafts.clear();
+      return true;
+    }
+  }
+  async function select(id) {
     if (busy) return;
-    capture(); path = parentPath(id); render();
+    const ok = await confirmSaveDrafts();
+    if (!ok) return;
+    path = parentPath(id); render();
     requestAnimationFrame(() => {
       $('ce-panels').scrollLeft = $('ce-panels').scrollWidth;
       $('ce-panels').lastElementChild?.querySelector('[name=name]')?.focus({preventScroll: true});
@@ -131,7 +169,7 @@
     form.setAttribute('aria-label', 'Edit ' + saved.name);
     const head = el('div', 'ce-card-head');
     head.append(el('span', 'ce-step', index === 0 ? 'MAIN CATEGORY' : `LEVEL ${index + 1}`));
-    const close = button('×', () => { capture(); path = path.slice(0, index); render(); }, 'ce-close');
+    const close = button('×', async () => { const ok = await confirmSaveDrafts(); if (!ok) return; path = path.slice(0, index); render(); }, 'ce-close');
     close.setAttribute('aria-label', 'Close ' + saved.name + ' panel'); head.append(close); form.append(head);
     const name = field(form, 'Category / keyword name', 'name', n.name); name.required = true;
     const priority = field(form, 'Priority · blank = 50', 'priority_weight', n.priority_weight, 'number');
@@ -198,10 +236,15 @@
     path = path.filter(id => node(id));
     $('ce-panels').replaceChildren(...path.map(panel));
     const crumbs = [];
-    if (path.length > 1) crumbs.push(button('← Back', () => { capture(); path.pop(); render(); }));
+    if (path.length > 1) crumbs.push(button('← Back', async () => { const ok = await confirmSaveDrafts(); if (!ok) return; path.pop(); render(); }));
     for (const id of path) crumbs.push(button(node(id).name, () => select(id)));
     $('ce-breadcrumb').replaceChildren(...crumbs);
     $('ce-empty').hidden = !!path.length;
+    const saveAllBtn = $('ce-save-all');
+    if (saveAllBtn) {
+      saveAllBtn.style.display = drafts.size ? 'inline-block' : 'none';
+      saveAllBtn.textContent = `💾 Save all changes (${drafts.size})`;
+    }
   }
   $('ce-add-root').addEventListener('submit', async event => {
     event.preventDefault(); const input = $('ce-root-input'); if (!input.value.trim()) return;
@@ -241,5 +284,37 @@
     } catch (error) { if (ticket === trendRequest) output.textContent = error.message; }
   });
   window.addEventListener('beforeunload', event => { capture(); if (drafts.size) { event.preventDefault(); event.returnValue = ''; } });
-  api('/category/editor/state').then(data => { state = data; render(); }).catch(error => feedback(error.message, true));
+
+  $('ce-save-all')?.addEventListener('click', async () => { await saveAllDrafts(); });
+  document.querySelectorAll('a.nav-item, nav a, .sidebar a').forEach(link => {
+    link.addEventListener('click', async event => {
+      capture();
+      if (drafts.size && link.getAttribute('href') !== '/categories') {
+        event.preventDefault();
+        const names = Array.from(drafts.values()).map(d => d.name).join(', ');
+        const saveNow = confirm(`You have unsaved changes in: ${names}.\n\nClick OK to save changes before leaving, or Cancel to leave without saving.`);
+        if (saveNow) {
+          const ok = await saveAllDrafts();
+          if (ok) window.location.href = link.href;
+        } else {
+          drafts.clear();
+          window.location.href = link.href;
+        }
+      }
+    });
+  });
+
+  const stateEl = $('ce-state');
+  if (stateEl && stateEl.textContent.trim() && stateEl.textContent.trim() !== '{}') {
+    try {
+      const parsed = JSON.parse(stateEl.textContent);
+      if (parsed && Array.isArray(parsed.nodes) && parsed.nodes.length) {
+        state = parsed;
+        render();
+      }
+    } catch (_) {}
+  }
+  if (!state.nodes || !state.nodes.length) {
+    api('/category/editor/state').then(data => { state = data; render(); }).catch(error => feedback(error.message, true));
+  }
 })();

@@ -30,27 +30,27 @@ This plan covers two tightly integrated enhancements:
 
 ## 3. Tasks & Implementation Steps
 
-- [x] **Task 1: Nearest Ancestor Discount Inheritance**
+- [ ] **Task 1: Nearest Ancestor Discount Inheritance**
   - In `analyzer/category_tree.py`: Update `min_discount` resolution from `for n in path:` to `for n in reversed(path):`.
   - In `dashboard/templates/categories.html`: Update banner text to "Nearest explicit parent discount applies."
   - Update `tests/test_category_editor_fixes.py` to test nearest-ancestor child override behavior.
 
-- [x] **Task 2: Implement `add_categories_batch` in `database/category_repository.py`**
+- [ ] **Task 2: Implement `add_categories_batch` in `database/category_repository.py`**
   - Implement batch validation (parent exists, no cycles, inherit quality weight once).
   - Bulk filter against existing sibling names in one query.
   - Insert categories with parameter binding and `RETURNING id`.
   - Increment tree revision **once** via `increment_tree_revision(c)`.
   - Invalidate category cache via `FastCache.invalidate_categories()`.
 
-- [x] **Task 3: Refactor `/category/editor/children` in `dashboard/category_editor.py`**
+- [ ] **Task 3: Refactor `/category/editor/children` in `dashboard/category_editor.py`**
   - Route keyword creation through `repo.add_categories_batch()`.
   - Maintain exact JSON response schema `{"added_ids": [...]}`.
 
-- [x] **Task 4: Polish Frontend Typing Experience in `dashboard/static/js/category-editor.js`**
+- [ ] **Task 4: Polish Frontend Typing Experience in `dashboard/static/js/category-editor.js`**
   - In `addInput()`, allow fluid entry of keywords.
   - Clear the input box immediately on submit so user can continue without delay.
   - Prevent duplicate in-flight submissions with clear visual feedback.
 
-- [x] **Task 5: Automated Testing & Verification**
-  - Add comprehensive test suite in `tests/test_category_batch_optimization.py` (5/5 passed).
-  - Verify all 567 tests pass with 100% success (`pytest -q` passed in 84.72s).
+- [ ] **Task 5: Automated Testing & Verification**
+  - Add comprehensive test suite in `tests/test_category_batch_optimization.py`.
+  - Verify all 562 existing tests pass with 100% success (`pytest -q`).

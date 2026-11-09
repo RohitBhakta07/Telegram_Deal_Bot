@@ -5,26 +5,29 @@ from database import category_repository as repo, db_manager
 from analyzer.query_builder import build_queries
 
 
+def get_category_editor_snapshot(conn=None):
+    close_at_end = conn is None
+    c = conn if conn is not None else db_manager._get_connection()
+    try:
+        tree = repo.get_category_tree(conn=c)
+        nodes = []
+        for node in tree.nodes.values():
+            item = node.to_dict()
+            path = tree.resolve_path(node.id)
+            item.update(effective_min_discount=path.effective_min_discount,
+                        discount_source_id=path.discount_source_id,
+                        reachable=path.effective_reachable,
+                        blocked_reason=path.blocked_reason,
+                        preview_queries=[q.query_text for q in build_queries(path)])
+            nodes.append(item)
+        return {'nodes': nodes, 'revision': repo.get_tree_revision(c)}
+    finally:
+        if close_at_end:
+            c.close()
+
+
 def register_category_editor(app, login_required, csrf_required):
-    def snapshot(conn=None):
-        close_at_end = conn is None
-        c = conn if conn is not None else db_manager._get_connection()
-        try:
-            tree = repo.get_category_tree(conn=c)
-            nodes = []
-            for node in tree.nodes.values():
-                item = node.to_dict()
-                path = tree.resolve_path(node.id)
-                item.update(effective_min_discount=path.effective_min_discount,
-                            discount_source_id=path.discount_source_id,
-                            reachable=path.effective_reachable,
-                            blocked_reason=path.blocked_reason,
-                            preview_queries=[q.query_text for q in build_queries(path)])
-                nodes.append(item)
-            return {'nodes': nodes, 'revision': repo.get_tree_revision(c)}
-        finally:
-            if close_at_end:
-                c.close()
+    snapshot = get_category_editor_snapshot
 
     def mutate(operation):
         data = request.get_json(silent=True)
