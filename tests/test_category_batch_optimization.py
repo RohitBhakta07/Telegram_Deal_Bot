@@ -86,6 +86,26 @@ def test_endpoint_category_editor_children_batch(client, store):
     assert {"Slim Fit", "Regular Fit", "Relaxed Fit", "Oversized"}.issubset(node_names)
 
 
+def test_endpoint_category_editor_children_comma_separated(client, store):
+    parent = repo.add_category("Mans", search_role="group")
+    rev_start = repo.get_tree_revision()
+    
+    # Input with comma separation, leading/trailing whitespace, and consecutive commas
+    resp = client.post(
+        "/category/editor/children",
+        json={"parent_id": parent, "text": "  t-shirts,  pents, ,, shirts,  ", "revision": rev_start},
+        headers={"X-CSRF-Token": "editor-test-csrf"},
+    )
+    assert resp.status_code == 200
+    data = resp.json
+    assert len(data["added_ids"]) == 3
+    assert data["revision"] == rev_start + 1
+
+    node_names = {n["name"] for n in data["nodes"] if n["parent_id"] == parent}
+    assert {"t-shirts", "pents", "shirts"}.issubset(node_names)
+
+
+
 def test_discount_nearest_ancestor_with_subchildren(store):
     # Root: Fashion (default: global 60%)
     root = repo.add_category("Fashion", search_role="group")

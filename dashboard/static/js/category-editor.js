@@ -158,10 +158,10 @@
       catch (_) { input.value = text; }
     };
     input.addEventListener('keydown', event => {
-      if (!event.isComposing && (event.key === 'Enter' || event.key === ',')) { event.preventDefault(); add(); }
+      if (!event.isComposing && event.key === 'Enter') { event.preventDefault(); add(); }
     });
     row.append(input, button('+ Add', add)); container.append(row);
-    container.append(el('small', '', 'Comma or Enter adds blocks. Spaces stay inside a phrase.'));
+    container.append(el('small', '', 'Type keywords separated by comma (e.g. t-shirts, pents, shirts) and press Enter to add.'));
   }
   function panel(id, index) {
     const saved = node(id), n = drafts.get(id) || saved;
@@ -250,7 +250,6 @@
     event.preventDefault(); const input = $('ce-root-input'); if (!input.value.trim()) return;
     try { await mutate('/category/editor/children', {parent_id: null, text: input.value}, data => { input.value = ''; if (data.added_ids.length) path = [data.added_ids[0]]; }, 'Main categories saved.'); } catch (_) { /* error shown */ }
   });
-  $('ce-root-input').addEventListener('keydown', event => { if (!event.isComposing && event.key === ',') { event.preventDefault(); $('ce-add-root').requestSubmit(); } });
   $('ce-refresh').addEventListener('click', async () => {
     if (busy) return; capture(); setBusy(true);
     try { state = await api('/category/editor/state'); render(); feedback(drafts.size ? 'Tree refreshed. Your unsaved drafts were kept; review them against the saved values before saving.' : 'Saved tree refreshed.'); }

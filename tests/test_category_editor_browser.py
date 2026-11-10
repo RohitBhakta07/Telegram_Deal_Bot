@@ -70,10 +70,10 @@ def test_cascading_editor_desktop_mobile_save_reload(editor_browser):
     nike.get_by_label('Add child keywords').fill('trail shoes, road shoes, trail shoes')
     nike.get_by_label('Add child keywords').press('Enter')
     expect(page.locator('.ce-card').last.locator('.ce-chip')).to_have_count(2)
-    # Comma creates a chip; a space does not split a multi-word phrase.
+    # Enter creates chips from input; a space does not split a multi-word phrase.
     child_input = page.locator('.ce-card').last.get_by_label('Add child keywords')
     child_input.fill('walking shoes')
-    child_input.press(',')
+    child_input.press('Enter')
     expect(page.locator('.ce-card').last.locator('.ce-chip')).to_have_count(3)
     page.locator('.ce-card').last.get_by_role('button', name='Close Nike Sports panel').click()
     expect(page.locator('.ce-card')).to_have_count(3)
