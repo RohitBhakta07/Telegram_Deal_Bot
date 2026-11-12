@@ -103,7 +103,7 @@ parent_dir = os.path.dirname(current_dir)
 sys.path.append(parent_dir)
 
 from database import db_manager
-from runtime_env import load_runtime_env, master_secret
+from runtime_env import load_runtime_env, master_secret, get_data_dir
 from secret_store import (
     SENSITIVE_SETTING_KEYS,
     SecretConfigurationError,
@@ -1124,14 +1124,16 @@ def live_console():
 @app.route('/get_logs')
 @login_required
 def get_logs():
-    log_file_path = os.path.join(parent_dir, 'bot.log')
+    log_file_path = os.path.join(get_data_dir(), 'bot.log')
 
     if not os.path.exists(log_file_path):
         return Response("Waiting for bot logs.", mimetype="text/plain")
 
     try:
-        with open(log_file_path, 'r', encoding='utf-8') as f:
+        with open(log_file_path, 'r', encoding='utf-8', errors='replace') as f:
             lines = f.readlines()
+            if not lines:
+                return Response("Waiting for bot logs.", mimetype="text/plain")
             return Response("".join(lines[-100:]), mimetype="text/plain")
     except Exception as e:
         return Response("Error reading logs.", status=500, mimetype="text/plain")
@@ -1147,7 +1149,7 @@ def system_stats():
 @app.route('/export_logs')
 @login_required
 def export_logs():
-    log_file_path = os.path.join(parent_dir, 'bot.log')
+    log_file_path = os.path.join(get_data_dir(), 'bot.log')
     if os.path.exists(log_file_path):
         return send_file(log_file_path, as_attachment=True, download_name='Deal_Hunter_Logs.txt')
     return "Log file abhi tak bani nahi hai.", 404
@@ -1165,8 +1167,10 @@ def restart_bot():
 @login_required
 @csrf_required
 def clear_logs():
-    log_file_path = os.path.join(parent_dir, 'bot.log')
-    open(log_file_path, 'w').close()
+    log_file_path = os.path.join(get_data_dir(), 'bot.log')
+    os.makedirs(os.path.dirname(log_file_path), exist_ok=True)
+    with open(log_file_path, 'w', encoding='utf-8'):
+        pass
     return jsonify({"status": "success"})
 
 @app.route('/toggle_bot', methods=['POST'])
