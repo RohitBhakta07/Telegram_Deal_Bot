@@ -2,9 +2,9 @@ module.exports = {
   content: {relative: true, files: ['../../dashboard/templates/**/*.html', '../../dashboard/static/js/**/*.js']},
   theme: {extend: {
     colors: {
-      primary: '#10b981',
-      ink: '#f8fafc',
-      card: '#111827',
+      primary: '#a1eb33',      /* hsl(84,82%,56%) lime */
+      ink: 'hsl(150,12%,95%)',
+      card: 'hsl(160,12%,15%)',
       slate: {
         50: '#f8fafc',
         100: '#f1f5f9',
@@ -65,7 +65,7 @@ module.exports = {
       }
     },
     fontFamily: {
-      display: ['"Plus Jakarta Sans"', 'Inter', 'system-ui', 'sans-serif'],
+      display: ['"Archivo"', 'system-ui', 'sans-serif'],
       mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace']
     }
   }},
