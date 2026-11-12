@@ -1,79 +1,91 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sign in · Deal Hunter</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link
+    href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;900&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    rel="stylesheet">
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='images/favicon.png') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
 </head>
+
 <body class="login-page">
-{% include '_icons.html' %}
-<section class="login-story">
-  <a class="brand" href="/login">
-    <div class="brand-mark">
-      <svg class="icon" aria-hidden="true" style="width:22px;height:22px;"><use href="#i-smart_toy"/></svg>
-    </div>
+  {% include '_icons.html' %}
+  <section class="login-story">
+    <a class="brand" href="/login">
+      <div class="brand-mark">
+        <img src="{{ url_for('static', filename='images/logo-mark.png') }}" alt="Deal Hunter logo" style="width:32px;height:32px;object-fit:contain;display:block;">
+      </div>
+      <div>
+        <div class="brand-title">
+          <span>Deal Hunter</span>
+        </div>
+        <small>AUTOMATION WORKSPACE</small>
+      </div>
+    </a>
+
     <div>
-      <div class="brand-title">
-        <span>Deal Hunter</span>
-        <span class="brand-badge">PRO</span>
+      <p class="eyebrow">AUTONOMOUS TELEGRAM COMMERCE</p>
+      <h1>Your channels.<br>High-converting deals.<br>Total control.</h1>
+      <p>One unified command center to orchestrate real-time scraping, curate affiliate links, and automate broadcasts.
+      </p>
+    </div>
+
+    <footer>Deal Hunter Engine v2.4 · Secured with AES Encryption</footer>
+  </section>
+
+  <main class="login-form-side">
+    <div class="login-card">
+      <span class="eyebrow">WELCOME BACK</span>
+      <h2>Sign in to Workspace</h2>
+      <p>Enter your administrator credentials to access your control center.</p>
+
+      {% if error %}
+      <div role="alert" class="mb-5 p-3 rounded-lg badge-danger" style="display:flex;align-items:center;gap:8px;">
+        <svg class="icon" aria-hidden="true">
+          <use href="#i-error" />
+        </svg>
+        <span>{{ error }}</span>
       </div>
-      <small>AUTOMATION WORKSPACE</small>
-    </div>
-  </a>
+      {% endif %}
 
-  <div>
-    <p class="eyebrow">AUTONOMOUS TELEGRAM COMMERCE</p>
-    <h1>Your channels.<br>High-converting deals.<br>Total control.</h1>
-    <p>One unified command center to orchestrate real-time scraping, curate affiliate links, and automate broadcasts.</p>
-  </div>
-
-  <footer>Deal Hunter Engine v2.4 Pro · Secured with AES Encryption</footer>
-</section>
-
-<main class="login-form-side">
-  <div class="login-card">
-    <span class="eyebrow">WELCOME BACK</span>
-    <h2>Sign in to Workspace</h2>
-    <p>Enter your administrator credentials to access your control center.</p>
-
-    {% if error %}
-    <div role="alert" class="mb-5 p-3 rounded-lg badge-danger" style="display:flex;align-items:center;gap:8px;">
-      <svg class="icon" aria-hidden="true"><use href="#i-error"/></svg>
-      <span>{{ error }}</span>
-    </div>
-    {% endif %}
-
-    {% if success %}
-    <div role="status" class="mb-5 p-3 rounded-lg badge-success" style="display:flex;align-items:center;gap:8px;">
-      <svg class="icon" aria-hidden="true"><use href="#i-check_circle"/></svg>
-      <span>{{ success }}</span>
-    </div>
-    {% endif %}
-
-    <form method="POST" action="/login">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <div style="margin-bottom:18px;">
-        <label for="username" style="display:block;margin-bottom:8px;">Administrator Username</label>
-        <input type="text" id="username" name="username" required autocomplete="username" placeholder="Enter username">
+      {% if success %}
+      <div role="status" class="mb-5 p-3 rounded-lg badge-success" style="display:flex;align-items:center;gap:8px;">
+        <svg class="icon" aria-hidden="true">
+          <use href="#i-check_circle" />
+        </svg>
+        <span>{{ success }}</span>
       </div>
-      <div style="margin-bottom:24px;">
-        <label for="password" style="display:block;margin-bottom:8px;">Password</label>
-        <input type="password" id="password" name="password" required autocomplete="current-password" placeholder="Enter password">
-      </div>
-      <button type="submit" class="btn btn-primary" style="width:100%;min-height:46px;font-size:14px;">
-        <span>Sign in to Dashboard</span>
-        <span aria-hidden="true">→</span>
-      </button>
-    </form>
+      {% endif %}
 
-    <div class="login-note">
-      🔒 Access is restricted to authorized bot administrators.
+      <form method="POST" action="/login">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div style="margin-bottom:18px;">
+          <label for="username" style="display:block;margin-bottom:8px;">Administrator Username</label>
+          <input type="text" id="username" name="username" required autocomplete="username"
+            placeholder="Enter username">
+        </div>
+        <div style="margin-bottom:24px;">
+          <label for="password" style="display:block;margin-bottom:8px;">Password</label>
+          <input type="password" id="password" name="password" required autocomplete="current-password"
+            placeholder="Enter password">
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%;min-height:46px;font-size:14px;">
+          <span>Sign in to Dashboard</span>
+          <span aria-hidden="true">→</span>
+        </button>
+      </form>
+
+      <div class="login-note">
+        🔒 Access is restricted to authorized bot administrators.
+      </div>
     </div>
-  </div>
-</main>
+  </main>
 </body>
+
 </html>
