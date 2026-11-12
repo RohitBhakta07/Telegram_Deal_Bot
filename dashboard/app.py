@@ -562,7 +562,7 @@ def category_add():
     parent_id_raw = request.form.get('parent_id')
     parent_id = int(parent_id_raw) if parent_id_raw and parent_id_raw.strip() else None
 
-    search_role = request.form.get('search_role', 'group')
+    search_role = request.form.get('search_role', 'modifier')
     search_text = (request.form.get('search_text') or '').strip()
 
     prio_raw = request.form.get('priority_weight', '').strip()
@@ -581,7 +581,7 @@ def category_add():
     keywords = (request.form.get('keywords') or '').strip()
 
     enabled = request.form.get('enabled') != '0'
-    children_enabled = request.form.get('children_enabled') != '0'
+    children_enabled = request.form.get('children_enabled') == '1' if 'children_enabled' in request.form else False
 
     try:
         category_repository.add_category(

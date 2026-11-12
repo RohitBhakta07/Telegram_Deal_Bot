@@ -14,6 +14,11 @@ venv/
 .env.*
 !.env.example
 
+# AI Agent Local Scratch & Session Logs
+.agents/
+.agents/**
+
+
 # Sensitive Data (NEVER PUSH)
 database/bot_data.db
 database/*.db*

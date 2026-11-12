@@ -166,7 +166,7 @@ python -c "import secrets; print(secrets.token_hex(32))"
 ### 5. Authorize the ExtraPe userbot
 
 ```bash
-python login_userbot.py
+python scripts/login_userbot.py
 ```
 
 Complete Telegram's interactive login. The generated session stays local and is ignored by Git.
@@ -191,7 +191,7 @@ A new database does not create a known default password. Initialize the local
 dashboard account explicitly with:
 
 ```bash
-python reset_dashboard_login.py
+python scripts/reset_dashboard_login.py
 ```
 
 Enter a new login ID and a password of at least 12 characters containing a
@@ -242,7 +242,7 @@ Deals enter a bounded priority queue rather than being posted immediately by scr
 - `QUEUE_DELAY_POST` reduces channel bursts and Telegram rate-limit risk.
 - Flash polling becomes faster after successful discoveries and slower after empty checks.
 
-See [IMPLEMENTATION_CHANGES.md](IMPLEMENTATION_CHANGES.md) for the detailed queue, scoring, retry, and failure flow.
+See [docs/IMPLEMENTATION_CHANGES.md](docs/IMPLEMENTATION_CHANGES.md) for the detailed queue, scoring, retry, and failure flow.
 
 ## Project structure
 
@@ -250,18 +250,19 @@ See [IMPLEMENTATION_CHANGES.md](IMPLEMENTATION_CHANGES.md) for the detailed queu
 deal-hunter-bot/
 ├── analyzer/                  # Deal scoring, trend helpers, smart keyword selection
 ├── dashboard/                 # Flask app, routes, and templates
-├── database/                  # SQLite schema and persistence helpers
+├── database/                  # Dual SQLite/Supabase PostgreSQL schema and cache
+├── deploy/                    # Caddy, systemd, and production setup
+├── docs/                      # Architectural specs, operations, implementation notes
 ├── scraper/                   # Browser pool, Flipkart parsing, live price screenshots
+├── scripts/                   # Migration, preflight, backup, and CLI management utilities
 ├── telegram/                  # Captions, media frames, and Telegram delivery
 ├── tests/                     # Unit and regression tests
 ├── userbot/                   # ExtraPe Telethon integration
 ├── config.py                  # Environment/database configuration loading
-├── login_userbot.py           # Interactive Telegram user authorization
-├── reset_dashboard_login.py   # Safe dashboard credential reset
 ├── main.py                    # Scheduler, queue, consumer, dashboard startup
 ├── Dockerfile                 # Python 3.11 container image
 ├── requirements.txt           # Python dependencies
-└── IMPLEMENTATION_CHANGES.md  # Detailed implementation and operational notes
+└── README.md                  # Main repository documentation
 ```
 
 Runtime folders such as `temp_screenshots/`, `temp_media_frames/`, `tmp/`, and `output/` are generated locally and excluded from Git.
@@ -338,7 +339,7 @@ Before making the repository public, review the complete Git history—not only 
 <details>
 <summary><strong>The dashboard does not accept my login</strong></summary>
 
-Run `python reset_dashboard_login.py`, enter the new credentials, stop the running process with `Ctrl+C`, and restart `python main.py`.
+Run `python scripts/reset_dashboard_login.py`, enter the new credentials, stop the running process with `Ctrl+C`, and restart `python main.py`.
 
 </details>
 
@@ -359,7 +360,7 @@ The current semantic detector excludes content after `Similar Products` and bind
 <details>
 <summary><strong>ExtraPe does not return a URL</strong></summary>
 
-Check `API_ID`, `API_HASH`, the Telethon authorization created by `login_userbot.py`, and ExtraPe availability. The bot waits for URLs in message text and inline buttons, then uses encoded affiliate fallback parameters when necessary.
+Check `API_ID`, `API_HASH`, the Telethon authorization created by `scripts/login_userbot.py`, and ExtraPe availability. The bot waits for URLs in message text and inline buttons, then uses encoded affiliate fallback parameters when necessary.
 
 </details>
 
@@ -396,7 +397,7 @@ secret fields preserve the existing encrypted value.
 
 Detailed implementation decisions, failure guarantees, file responsibilities, and verification notes are maintained in:
 
-- [IMPLEMENTATION_CHANGES.md](IMPLEMENTATION_CHANGES.md)
+- [docs/IMPLEMENTATION_CHANGES.md](docs/IMPLEMENTATION_CHANGES.md)
 
 Keep that document updated whenever the scraper, affiliate workflow, frame design, queue policy, or delivery guarantees change.
 
