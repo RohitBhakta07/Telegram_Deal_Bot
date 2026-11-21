@@ -277,7 +277,7 @@ def record_result(task_id, result, now=None):
         row = conn.execute('SELECT payload FROM search_task_context WHERE task_id=?', (task_id,)).fetchone()
         payload = json.loads(row[0]) if row else {}
         for key in payload.get('target_keys', []):
-            conn.execute('INSERT INTO search_target_state(target_key,last_attempt_at,last_success_at) VALUES(?,?,?) ON CONFLICT(target_key) DO UPDATE SET last_attempt_at=excluded.last_attempt_at,last_success_at=CASE WHEN ? THEN excluded.last_success_at ELSE last_success_at END', (key, now, now if success else 0, success))
+            conn.execute('INSERT INTO search_target_state(target_key,last_attempt_at,last_success_at) VALUES(?,?,?) ON CONFLICT(target_key) DO UPDATE SET last_attempt_at=excluded.last_attempt_at,last_success_at=CASE WHEN ? THEN excluded.last_success_at ELSE search_target_state.last_success_at END', (key, now, now if success else 0, success))
         for cid in task.contributor_ids:
             if repo.get_category(cid, conn=conn):
                 repo.record_category_attempt(cid, result.status, now=now, conn=conn)

@@ -72,3 +72,12 @@ def test_add_category_postgres_cursor_without_lastrowid():
     # Verify RETURNING id was included in INSERT
     executed_sqls = [sql for sql, _ in conn.cursor_obj._executed]
     assert any("RETURNING ID" in sql.upper() for sql in executed_sqls)
+
+
+def test_search_scheduler_record_result_query_qualifies_search_target_state():
+    """Verify that search_target_state ON CONFLICT in search_scheduler uses table-qualified search_target_state.last_success_at to prevent ambiguous column reference error in PostgreSQL."""
+    import inspect
+    from analyzer import search_scheduler
+    source = inspect.getsource(search_scheduler.record_result)
+    assert "search_target_state.last_success_at" in source
+
