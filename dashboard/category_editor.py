@@ -96,6 +96,12 @@ def register_category_editor(app, login_required, csrf_required):
             if old:
                 repo.update_category(ident, conn=conn, **fields)
             else:
+                if parent is not None:
+                    fields.setdefault('search_role', 'modifier')
+                    fields.setdefault('children_enabled', False)
+                else:
+                    fields.setdefault('search_role', 'group')
+                    fields.setdefault('children_enabled', True)
                 ident = repo.add_category(conn=conn, **fields)
             if 'variants' in data:
                 if not isinstance(data['variants'], list) or any(not isinstance(v, dict) for v in data['variants']):
@@ -115,8 +121,9 @@ def register_category_editor(app, login_required, csrf_required):
             if not isinstance(data.get('text', ''), str):
                 raise repo.CategoryValidationError('Keywords must be text.')
             names = repo.split_keywords(data.get('text', ''))
-            search_role = 'product' if parent is not None else 'group'
-            added = repo.add_categories_batch(names, parent_id=parent, search_role=search_role, conn=conn)
+            search_role = 'modifier' if parent is not None else 'group'
+            children_enabled = False if parent is not None else True
+            added = repo.add_categories_batch(names, parent_id=parent, search_role=search_role, children_enabled=children_enabled, conn=conn)
             return {'added_ids': added}
         return mutate(operation)
 

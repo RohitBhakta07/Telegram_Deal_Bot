@@ -367,14 +367,14 @@ def add_category(
 def add_categories_batch(
     names: List[str],
     parent_id: Optional[int] = None,
-    search_role: str = "product",
+    search_role: Optional[str] = None,
     priority_weight: Optional[int] = None,
     min_discount: Optional[int] = None,
     post_format: str = "default",
     post_format_mode: str = "inherit",
     quality_priority_weight: Optional[int] = None,
     enabled: bool = True,
-    children_enabled: bool = True,
+    children_enabled: Optional[bool] = None,
     expected_revision: Optional[int] = None,
     conn: Optional[sqlite3.Connection] = None,
 ) -> List[int]:
@@ -397,6 +397,11 @@ def add_categories_batch(
 
     if not clean_names:
         return []
+
+    if search_role is None:
+        search_role = "modifier" if parent_id is not None else "group"
+    if children_enabled is None:
+        children_enabled = False if parent_id is not None else True
 
     prio_val = _validate_priority_weight(priority_weight)
     role_val = _validate_search_role(search_role)

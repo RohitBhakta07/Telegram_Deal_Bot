@@ -36,14 +36,48 @@ def test_health_reports_database_failure_as_http_failure(monkeypatch):
 
 def test_console_treats_product_log_content_as_text(tmp_path, monkeypatch):
     dashboard = importlib.import_module('dashboard.app')
-    monkeypatch.setattr(dashboard, 'parent_dir', str(tmp_path))
+    monkeypatch.setattr(dashboard, 'get_data_dir', lambda: str(tmp_path))
     (tmp_path / 'bot.log').write_text('<img src=x onerror=alert(1)>', encoding='utf8')
     client = dashboard.app.test_client()
     with client.session_transaction() as sess:
         sess['logged_in'] = True
     response = client.get('/get_logs')
+    assert response.status_code == 200
     assert response.mimetype == 'text/plain'
+    assert response.get_data(as_text=True) == '<img src=x onerror=alert(1)>'
     assert 'logContent.textContent = data' in client.get('/live_console').text
+
+
+def test_console_logs_handle_empty_and_non_utf8_and_clear(tmp_path, monkeypatch):
+    dashboard = importlib.import_module('dashboard.app')
+    monkeypatch.setattr(dashboard, 'get_data_dir', lambda: str(tmp_path))
+    client = dashboard.app.test_client()
+    with client.session_transaction() as sess:
+        sess['logged_in'] = True
+        sess['csrf_token'] = 'test-csrf'
+
+    # Missing file
+    res = client.get('/get_logs')
+    assert res.status_code == 200
+    assert res.get_data(as_text=True) == 'Waiting for bot logs.'
+
+    # Empty 0-byte file
+    log_path = tmp_path / 'bot.log'
+    log_path.write_bytes(b'')
+    res = client.get('/get_logs')
+    assert res.status_code == 200
+    assert res.get_data(as_text=True) == 'Waiting for bot logs.'
+
+    # Invalid UTF-8 byte shouldn't fail with HTTP 500
+    log_path.write_bytes(b'2026-11-12 [INFO] ok\xffline\n')
+    res = client.get('/get_logs')
+    assert res.status_code == 200
+    assert '2026-11-12 [INFO] ok' in res.get_data(as_text=True)
+
+    # Clear logs truncates the file in get_data_dir()
+    clear_res = client.post('/clear_logs', headers={'X-CSRF-Token': 'test-csrf'})
+    assert clear_res.status_code == 200
+    assert log_path.read_bytes() == b''
 
 
 def test_affiliate_failure_holds_post_and_fallback_uses_latest_settings(secret_db, monkeypatch):

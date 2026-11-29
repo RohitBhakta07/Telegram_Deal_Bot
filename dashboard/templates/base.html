@@ -6,7 +6,8 @@
   <title>Deal Hunter · {% block title %}Workspace{% endblock %}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='images/favicon.png') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <script>
@@ -29,12 +30,11 @@
 <aside id="sidebar" class="app-sidebar" aria-label="Main navigation">
   <a class="brand" href="/" aria-label="Deal Hunter Home">
     <div class="brand-mark">
-      <svg class="icon" aria-hidden="true" style="width:22px;height:22px;"><use href="#i-smart_toy"/></svg>
+      <img src="{{ url_for('static', filename='images/logo-mark.png') }}" alt="Deal Hunter logo" style="width:32px;height:32px;object-fit:contain;display:block;">
     </div>
     <div>
       <div class="brand-title">
         <span>Deal Hunter</span>
-        <span class="brand-badge">PRO</span>
       </div>
       <small>AUTOMATION HUB</small>
     </div>
@@ -147,7 +147,7 @@
 
   <footer class="app-footer">
     <div class="flex items-center gap-2">
-      <strong style="color:#f8fafc;">Deal Hunter Pro</strong>
+      <strong style="color:#f8fafc;">Deal Hunter</strong>
       <span>· Automated Telegram Commerce Engine</span>
     </div>
     <span>Your channels · Your control · 24/7 Scraping</span>
