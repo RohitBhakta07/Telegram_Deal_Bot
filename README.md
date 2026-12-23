@@ -9,6 +9,7 @@
 [![Telegram](https://img.shields.io/badge/Publishing-Telegram-26A5E4?logo=telegram&logoColor=white)](https://core.telegram.org/bots/api)
 [![Playwright](https://img.shields.io/badge/Scraping-Playwright-2EAD33?logo=playwright&logoColor=white)](https://playwright.dev/python/)
 [![Tests](https://img.shields.io/badge/Tests-Pytest-0A9EDC?logo=pytest&logoColor=white)](https://pytest.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 Discover high-value Flipkart deals, verify their live product data, generate affiliate URLs, and publish polished two-photo Telegram albums from one local dashboard.
 
